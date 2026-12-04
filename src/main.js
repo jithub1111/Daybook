@@ -7,18 +7,30 @@ const { GoogleSync } = require('./sync');
 const { Updater } = require('./updater');
 
 if (process.env.DAYBOOK_DATA_DIR) app.setPath('userData', process.env.DAYBOOK_DATA_DIR);
+// One Daybook process; launching it again opens another full window (handy for a second monitor).
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 const DIR = () => app.getPath('userData');
 let store, sync, updater;
-let mainWin = null;
 let quitting = false;
-const popouts = new Map(); // webContents.id -> { win, spec }
+// Every Daybook window, keyed by webContents id. spec.view is one of:
+//   'all'   a full Daybook window (open as many as you like, one per monitor)
+//   'today' a small pad that follows the current day and has a writing box
+//   'day'   one day, spec.day = 'YYYY-MM-DD'
+//   'note'  one note as a sticky, spec.note = line id
+const wins = new Map();
+const SIZES = { all: { width: 820, height: 860 }, today: { width: 420, height: 560 }, day: { width: 420, height: 560 }, note: { width: 320, height: 220 } };
+const MIN = { all: [380, 420], today: [300, 240], day: [300, 240], note: [220, 130] };
 
 // ---------- remembered windows ----------
 const layoutFile = () => path.join(DIR(), 'windows.json');
 function readLayout() {
-  try { return JSON.parse(fs.readFileSync(layoutFile(), 'utf8')); } catch (_) { return { main: null, popouts: [] }; }
+  let l = null;
+  try { l = JSON.parse(fs.readFileSync(layoutFile(), 'utf8')); } catch (_) {}
+  if (!l) return [];
+  if (Array.isArray(l.windows)) return l.windows;
+  // version 1.1 and earlier: { main, popouts }
+  return [{ view: 'all', bounds: l.main }, ...(l.popouts || [])];
 }
 let layoutTimer = null;
 function saveLayout() {
@@ -27,14 +39,12 @@ function saveLayout() {
   layoutTimer = setTimeout(writeLayout, 400);
 }
 function writeLayout() {
-  const layout = {
-    main: mainWin && !mainWin.isDestroyed() ? mainWin.getBounds() : readLayout().main,
-    popouts: [...popouts.values()].filter((p) => !p.win.isDestroyed()).map((p) => ({ ...p.spec, bounds: p.win.getBounds(), onTop: p.win.isAlwaysOnTop() })),
-  };
-  try { fs.writeFileSync(layoutFile(), JSON.stringify(layout, null, 1)); } catch (_) {}
+  const windows = [...wins.values()].filter((w) => !w.win.isDestroyed()).map((w) => ({ ...w.spec, bounds: w.win.getBounds(), onTop: w.win.isAlwaysOnTop() }));
+  if (!windows.some((w) => w.view === 'all')) return; // keep the last layout that had a main window
+  try { fs.writeFileSync(layoutFile(), JSON.stringify({ windows }, null, 1)); } catch (_) {}
 }
 function onScreen(b) {
-  if (!b) return null;
+  if (!b || !Number.isFinite(b.x)) return null;
   const visible = screen.getAllDisplays().some((d) => {
     const a = d.workArea;
     return b.x < a.x + a.width - 40 && b.x + b.width > a.x + 40 && b.y >= a.y - 10 && b.y < a.y + a.height - 40;
@@ -62,43 +72,51 @@ function lockDown(win) {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.once('ready-to-show', () => win.show());
 }
-
-function createMain() {
-  const saved = onScreen(readLayout().main);
-  mainWin = new BrowserWindow(baseOptions({ width: 820, height: 860, minWidth: 380, minHeight: 420, ...(saved || {}) }));
-  lockDown(mainWin);
-  mainWin.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { view: 'all' } });
-  mainWin.on('resize', saveLayout);
-  mainWin.on('move', saveLayout);
-  mainWin.on('close', () => { writeLayout(); });
-  mainWin.on('closed', () => {
-    mainWin = null;
-    // Closing the main window quits the app on every platform, so pop-outs never get stranded.
-    if (!quitting) app.quit();
-  });
+function cleanSpec(spec) {
+  const view = ['all', 'today', 'day', 'note'].includes(spec && spec.view) ? spec.view : 'today';
+  if (view === 'day' && !/^\d{4}-\d{2}-\d{2}$/.test(spec.day || '')) return { view: 'today' };
+  if (view === 'note' && !spec.note) return null;
+  return { view, ...(view === 'day' ? { day: spec.day } : {}), ...(view === 'note' ? { note: String(spec.note) } : {}) };
 }
+const mainWindows = () => [...wins.values()].filter((w) => w.spec.view === 'all' && !w.win.isDestroyed()).map((w) => w.win);
 
-// spec: { view: 'today' } follows the current day and has a writing box;
-//       { view: 'day', day: 'YYYY-MM-DD' } shows one earlier day.
-function openPopout(spec, at) {
-  for (const p of popouts.values()) {
-    if (p.spec.view === spec.view && p.spec.day === spec.day && !p.win.isDestroyed()) { p.win.focus(); return; }
+// Opens a new window every time, so the same day or note can be open in several places.
+function openWindow(spec, at, from) {
+  const clean = cleanSpec(spec);
+  if (!clean) return;
+  const size = SIZES[clean.view];
+  let bounds = onScreen(spec.bounds) || { ...size };
+  if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) bounds = { ...size, x: Math.round(at.x - 60), y: Math.round(at.y - 20) };
+  else if (!spec.bounds && from && !from.isDestroyed()) {
+    // Cascade from the window that asked, so a new window never lands exactly on top of it.
+    const f = from.getBounds();
+    bounds = { ...size, x: f.x + 36, y: f.y + 36 };
+    if (!onScreen(bounds)) delete bounds.x, delete bounds.y;
   }
-  let bounds = onScreen(spec.bounds) || { width: 420, height: 560 };
-  if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) bounds = { ...bounds, x: Math.round(at.x - 60), y: Math.round(at.y - 20) };
-  const win = new BrowserWindow(baseOptions({ ...bounds, minWidth: 300, minHeight: 240, alwaysOnTop: !!spec.onTop }));
+  const onTop = spec.onTop != null ? !!spec.onTop : clean.view === 'note';
+  const win = new BrowserWindow(baseOptions({ ...bounds, minWidth: MIN[clean.view][0], minHeight: MIN[clean.view][1], alwaysOnTop: onTop }));
   lockDown(win);
-  const clean = { view: spec.view === 'day' ? 'day' : 'today', ...(spec.view === 'day' ? { day: spec.day } : {}) };
   const id = win.webContents.id;
-  popouts.set(id, { win, spec: clean });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...clean, popout: '1' } });
+  wins.set(id, { win, spec: clean });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...clean, popout: clean.view === 'all' ? '0' : '1' } });
   win.on('resize', saveLayout);
   win.on('move', saveLayout);
-  win.on('closed', () => { popouts.delete(id); saveLayout(); broadcast('windows:changed', popoutList()); });
-  broadcast('windows:changed', popoutList());
+  if (clean.view === 'all') win.on('close', () => { if (mainWindows().length === 1) writeLayout(); });
+  win.on('closed', () => {
+    wins.delete(id);
+    saveLayout();
+    // When the last full Daybook window closes, quit, so pop-outs never get stranded.
+    if (!quitting && clean.view === 'all' && mainWindows().length === 0) app.quit();
+  });
   saveLayout();
+  return win;
 }
-const popoutList = () => [...popouts.values()].map((p) => p.spec);
+function focusMain() {
+  const m = BrowserWindow.getFocusedWindow();
+  const target = mainWindows().includes(m) ? m : mainWindows()[0];
+  if (target) { if (target.isMinimized()) target.restore(); target.show(); target.focus(); return target; }
+  return openWindow({ view: 'all' });
+}
 
 function broadcast(channel, payload) {
   for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
@@ -112,12 +130,13 @@ function buildMenu() {
     {
       label: 'File',
       submenu: [
-        { label: 'New Today Pad', accelerator: 'CmdOrCtrl+Shift+N', click: () => openPopout({ view: 'today' }) },
-        { label: 'Show Main Window', accelerator: 'CmdOrCtrl+0', click: () => { if (mainWin) { mainWin.show(); mainWin.focus(); } else createMain(); } },
+        { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => openWindow({ view: 'all' }, null, BrowserWindow.getFocusedWindow()) },
+        { label: 'New Today Pad', accelerator: 'CmdOrCtrl+Shift+N', click: () => openWindow({ view: 'today' }, null, BrowserWindow.getFocusedWindow()) },
+        { label: 'Show Main Window', accelerator: 'CmdOrCtrl+0', click: () => focusMain() },
         { type: 'separator' },
         { label: 'Open Notes Folder', click: () => shell.openPath(DIR()) },
         { label: 'Sync Now', accelerator: 'CmdOrCtrl+R', click: () => sync.syncNow().catch(() => {}) },
-        { label: 'Check for Updates…', click: () => { updater.check(); if (mainWin) mainWin.webContents.send('ui:showUpdate'); } },
+        { label: 'Check for Updates…', click: () => { updater.check(); focusMain().webContents.send('ui:showUpdate'); } },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' },
       ],
@@ -148,9 +167,10 @@ function registerIpc() {
   ipcMain.handle('notes:remove', (_e, id) => store.remove(id));
   ipcMain.handle('notes:today', () => dayKey(new Date()));
 
-  ipcMain.handle('win:popout', (_e, spec, at) => openPopout(spec || { view: 'today' }, at));
-  ipcMain.handle('win:list', () => popoutList());
-  ipcMain.handle('win:dock', (e) => { const w = sender(e); if (mainWin) { mainWin.show(); mainWin.focus(); } if (w && w !== mainWin) w.close(); });
+  ipcMain.handle('win:popout', (e, spec, at) => { openWindow(spec || { view: 'today' }, at, sender(e)); });
+  ipcMain.handle('win:newMain', (e) => { openWindow({ view: 'all' }, null, sender(e)); });
+  ipcMain.handle('win:close', (e) => { const w = sender(e); if (w) w.close(); });
+  ipcMain.handle('win:dock', (e) => { const w = sender(e); if (mainWindows().includes(w)) return; focusMain(); if (w) w.close(); });
   ipcMain.handle('win:pin', (e, on) => { const w = sender(e); if (!w) return false; w.setAlwaysOnTop(!!on); saveLayout(); return w.isAlwaysOnTop(); });
   ipcMain.handle('win:isPinned', (e) => { const w = sender(e); return !!w && w.isAlwaysOnTop(); });
   ipcMain.handle('win:bounds', (e) => { const w = sender(e); return w ? w.getBounds() : null; });
@@ -169,7 +189,7 @@ function registerIpc() {
 }
 
 // ---------- start ----------
-app.on('second-instance', () => { if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } });
+app.on('second-instance', () => { const w = openWindow({ view: 'all' }, null, BrowserWindow.getFocusedWindow() || mainWindows()[0]); if (w) w.focus(); });
 app.on('before-quit', () => { writeLayout(); quitting = true; });
 app.on('window-all-closed', () => app.quit());
 
@@ -190,8 +210,8 @@ app.whenReady().then(() => {
   registerIpc();
   buildMenu();
   const layout = readLayout();
-  createMain();
-  for (const p of layout.popouts || []) openPopout(p);
+  if (!layout.some((w) => w.view === 'all')) layout.unshift({ view: 'all' });
+  for (const w of layout) openWindow(w);
   if (sync.status().signedIn) sync.syncNow().catch(() => {});
   updater.start();
   setInterval(() => { const k = dayKey(new Date()); if (k !== app._day) { app._day = k; broadcast('day:changed', k); } }, 30000);

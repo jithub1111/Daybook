@@ -6,7 +6,8 @@ Notes with a date heading for every day and a time stamp on every line.
 
 - **Enter** adds a line stamped with the current time. **Shift+Enter** adds a line break inside a note.
 - Click a note to edit it; clear it to delete it, or use the × button.
-- **Pop-out windows:** click *Today pad ↗* (or Ctrl+Shift+N) for a small window that always shows today, click *Pop out ↗* on any day, or drag a date heading out of the main window. Pop-outs can be pinned on top, and Daybook reopens them where you left them.
+- **Windows:** File → New Window (Ctrl+N), or launching Daybook again, opens another full Daybook window, for example on a second monitor. *Pop out ↗* on a day, or dragging its date out, opens that day in its own window; you can pop out the same day as many times as you like and it stays in the main window. *Today pad ↗* (Ctrl+Shift+N) opens a small window that always shows today.
+- **Sticky notes:** hover a note and click ↗, or drag its time out of the window, to pop that one note out as a sticky note. It stays on top of other windows until you unpin it, and edits show everywhere. Daybook reopens all your windows where you left them.
 - **Saving:** notes are saved on your computer in `notes.json` inside the app's data folder (File → Open Notes Folder):
   - Windows: `%APPDATA%\Daybook`
   - macOS: `~/Library/Application Support/Daybook`

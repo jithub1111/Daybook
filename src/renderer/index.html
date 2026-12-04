@@ -19,8 +19,10 @@
     <button class="btn update" id="update" type="button" hidden></button>
     <input class="search" id="search" type="search" placeholder="Search notes" aria-label="Search notes">
     <button class="btn" id="fmt" type="button" title="Switch between 12-hour and 24-hour time">24h</button>
+    <button class="btn main-only" id="newWin" type="button" title="Open another Daybook window, for example on another monitor (Ctrl+N)">New window</button>
     <button class="btn main-only" id="pad" type="button" title="Open today in a small window of its own (Ctrl+Shift+N)">Today pad ↗</button>
     <button class="btn pop-only" id="pin" type="button" aria-pressed="false" title="Keep this window above other windows">Pin</button>
+    <button class="btn sticky-only" id="closeWin" type="button" title="Close this sticky note" aria-label="Close this sticky note">×</button>
     <button class="btn pop-only" id="dock" type="button" title="Close this window and go back to the main window">Dock</button>
   </div>
 </header>
@@ -36,7 +38,7 @@
       <textarea id="entry" rows="1" placeholder="Write a note…" aria-label="New note"></textarea>
       <button class="add" id="add" type="submit" disabled>Add</button>
     </form>
-    <div class="hint" id="hint"><kbd>Enter</kbd> stamps the line with the current time · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a line break · click a note to edit it · drag a date out of the window to pop it out</div>
+    <div class="hint" id="hint"><kbd>Enter</kbd> stamps the line with the current time · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a line break · click a note to edit it · drag a date or a time out of the window to pop it out</div>
   </div>
 </footer>
 

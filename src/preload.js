@@ -20,12 +20,12 @@ contextBridge.exposeInMainWorld('daybook', {
   },
   windows: {
     popout: (spec, at) => ipcRenderer.invoke('win:popout', spec, at),
-    list: () => ipcRenderer.invoke('win:list'),
+    newMain: () => ipcRenderer.invoke('win:newMain'),
+    close: () => ipcRenderer.invoke('win:close'),
     dock: () => ipcRenderer.invoke('win:dock'),
     pin: (on) => ipcRenderer.invoke('win:pin', on),
     isPinned: () => ipcRenderer.invoke('win:isPinned'),
     bounds: () => ipcRenderer.invoke('win:bounds'),
-    onChange: on('windows:changed'),
   },
   sync: {
     status: () => ipcRenderer.invoke('sync:status'),

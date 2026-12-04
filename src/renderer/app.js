@@ -2,7 +2,8 @@
 (function () {
   const api = window.daybook;
   const params = new URLSearchParams(location.search);
-  const VIEW = params.get('view') || 'all'; // all | today | day
+  const VIEW = params.get('view') || 'all'; // all | today | day | note
+  const VIEW_NOTE = params.get('note');
   const VIEW_DAY = params.get('day');
   const POPOUT = params.get('popout') === '1';
   const PREF_KEY = 'daybook.fmt';
@@ -12,7 +13,6 @@
 
   let lines = [];
   let today = null;
-  let popouts = [];
   let use24 = true;
   let query = '';
   let freshId = null;
@@ -20,7 +20,8 @@
 
   try { use24 = localStorage.getItem(PREF_KEY) !== '12'; } catch (_) {}
   if (POPOUT) document.body.classList.add('popout');
-  if (VIEW === 'day') $('composer').hidden = true;
+  if (VIEW === 'day' || VIEW === 'note') $('composer').hidden = true;
+  if (VIEW === 'note') document.body.classList.add('sticky');
 
   // ---------- formatting ----------
   const pad = (n) => String(n).padStart(2, '0');
@@ -49,6 +50,7 @@
   function setTitle() {
     if (VIEW === 'today') document.title = 'Today · ' + fmtShort(today) + ' — Daybook';
     else if (VIEW === 'day') document.title = fmtDate(VIEW_DAY) + ' — Daybook';
+    else if (VIEW === 'note') { const l = lines.find((x) => x.id === VIEW_NOTE); document.title = (l ? l.text.split('\n')[0].slice(0, 40) : 'Note') + ' — Daybook'; }
     else document.title = 'Daybook';
     if (POPOUT) $('brand').innerHTML = VIEW === 'today' ? 'Today <em>pad</em>' : 'Day<em>book</em>';
   }
@@ -67,20 +69,38 @@
     node.append(text.slice(i));
   }
 
-  const isAway = (k) => !POPOUT && popouts.some((p) => (p.view === 'day' && p.day === k) || (p.view === 'today' && k === today));
-
-  function awayBlock(k) {
-    const sec = el('section', 'day away');
-    const head = el('div', 'day-head');
-    head.append(el('h2', 'day-date', fmtDate(k)), el('span', 'away-note', 'Open in its own window'));
-    const tools = el('div', 'day-tools');
-    const show = el('button', 'linkbtn', 'Show window'); show.type = 'button';
-    show.addEventListener('click', () => api.windows.popout(k === today ? { view: 'today' } : { view: 'day', day: k }));
-    tools.append(show);
-    head.append(tools);
-    sec.append(head);
-    return sec;
+  // Drag something out of the window and let go outside it: call fn with the screen point.
+  function tearOff(handle, label, fn) {
+    handle.draggable = true;
+    handle.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', label); e.dataTransfer.effectAllowed = 'move'; });
+    handle.addEventListener('dragend', (e) => {
+      const outside = e.screenX < window.screenX || e.screenX > window.screenX + window.outerWidth || e.screenY < window.screenY || e.screenY > window.screenY + window.outerHeight;
+      if (outside && e.dataTransfer.dropEffect === 'none') fn({ x: e.screenX, y: e.screenY });
+    });
   }
+
+  // A note's text, edited in place. Enter saves, Escape cancels, clearing it deletes the note.
+  function editableText(l, cls) {
+    const tx = el('div', cls);
+    highlight(tx, l.text);
+    tx.contentEditable = 'plaintext-only';
+    tx.spellcheck = true;
+    tx.setAttribute('role', 'textbox');
+    tx.setAttribute('aria-label', 'Note at ' + fmtTime(l.t));
+    tx.addEventListener('focus', () => { if (query) tx.textContent = l.text; });
+    tx.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tx.blur(); }
+      if (e.key === 'Escape') { tx.textContent = l.text; tx.blur(); }
+    });
+    tx.addEventListener('blur', async () => {
+      const v = tx.innerText.replace(/\n+$/, '');
+      if (v === l.text) { highlight(tx, l.text); return; }
+      if (!v.trim()) { await api.notes.remove(l.id); toast('Note deleted'); return; }
+      await api.notes.edit(l.id, v); toast('Note updated');
+    });
+    return tx;
+  }
+  const stickOut = (l, at) => api.windows.popout({ view: 'note', note: l.id }, at);
 
   function dayBlock(k, dayLines) {
     const sec = el('section', 'day');
@@ -94,18 +114,11 @@
     const cp = el('button', 'linkbtn', 'Copy'); cp.type = 'button'; cp.title = 'Copy this day as text';
     cp.addEventListener('click', () => copyDay(k));
     tools.append(cp);
-    if (!POPOUT) {
-      const pop = el('button', 'linkbtn', 'Pop out ↗'); pop.type = 'button'; pop.title = 'Open this day in its own window';
-      pop.addEventListener('click', () => popOut(k));
-      tools.append(pop);
-      // Drag a date heading outside the window to tear the day off into its own window.
-      head.draggable = true;
-      head.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', fmtDate(k)); e.dataTransfer.effectAllowed = 'move'; });
-      head.addEventListener('dragend', (e) => {
-        const outside = e.screenX < window.screenX || e.screenX > window.screenX + window.outerWidth || e.screenY < window.screenY || e.screenY > window.screenY + window.outerHeight;
-        if (outside && e.dataTransfer.dropEffect === 'none') popOut(k, { x: e.screenX, y: e.screenY });
-      });
-    }
+    // Every pop-out is a new window, so the same day can be open in several places at once.
+    const pop = el('button', 'linkbtn', 'Pop out ↗'); pop.type = 'button'; pop.title = 'Open this day in another window';
+    pop.addEventListener('click', () => popOut(k));
+    tools.append(pop);
+    tearOff(head, fmtDate(k), (at) => popOut(k, at));
     head.append(tools);
     sec.append(head);
 
@@ -113,27 +126,18 @@
     for (const l of dayLines) {
       const li = el('li', 'line' + (l.id === freshId ? ' fresh' : ''));
       const st = el('time', 'stamp', fmtTime(l.t)); st.dateTime = l.t; st.title = new Date(l.t).toLocaleString();
-      const tx = el('div', 'text');
-      highlight(tx, l.text);
-      tx.contentEditable = 'plaintext-only';
-      tx.spellcheck = true;
-      tx.setAttribute('role', 'textbox');
-      tx.setAttribute('aria-label', 'Note at ' + fmtTime(l.t));
-      tx.addEventListener('focus', () => { if (query) tx.textContent = l.text; });
-      tx.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tx.blur(); }
-        if (e.key === 'Escape') { tx.textContent = l.text; tx.blur(); }
-      });
-      tx.addEventListener('blur', async () => {
-        const v = tx.innerText.replace(/\n+$/, '');
-        if (v === l.text) { highlight(tx, l.text); return; }
-        if (!v.trim()) { await api.notes.remove(l.id); toast('Note deleted'); return; }
-        await api.notes.edit(l.id, v); toast('Note updated');
-      });
+      const tx = editableText(l, 'text');
+      tearOff(st, l.text, (at) => stickOut(l, at));
+      st.title = new Date(l.t).toLocaleString() + ' · drag out of the window to make a sticky note';
+      const stick = el('button', 'stick', '↗'); stick.type = 'button';
+      stick.title = 'Pop out as a sticky note';
+      stick.setAttribute('aria-label', 'Pop out the note at ' + fmtTime(l.t) + ' as a sticky note');
+      stick.addEventListener('click', () => stickOut(l));
       const del = el('button', 'del', '×'); del.type = 'button';
       del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
       del.addEventListener('click', async () => { await api.notes.remove(l.id); toast('Note deleted'); });
-      li.append(st, tx, del);
+      const acts = el('span', 'acts'); acts.append(stick, del);
+      li.append(st, tx, acts);
       ol.append(li);
     }
     sec.append(ol);
@@ -160,7 +164,22 @@
     for (const l of lines) { if (!byDay.has(l.day)) byDay.set(l.day, []); byDay.get(l.day).push(l); }
     const match = (l) => !query || l.text.toLowerCase().includes(query.toLowerCase());
 
-    if (VIEW === 'today' || VIEW === 'day') {
+    if (VIEW === 'note') {
+      const l = lines.find((x) => x.id === VIEW_NOTE);
+      if (!l) {
+        const e = emptyState('Note deleted', 'This note isn’t in Daybook any more.');
+        const c = el('button', 'btn', 'Close'); c.type = 'button'; c.addEventListener('click', () => api.windows.close());
+        e.append(c); daysEl.append(e);
+      } else {
+        const card = el('article', 'sticky-card');
+        const meta = el('div', 'sticky-meta');
+        const tm = el('time', 'stamp', fmtTime(l.t)); tm.dateTime = l.t;
+        meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
+        card.append(editableText(l, 'text sticky-text'), meta);
+        daysEl.append(card);
+      }
+      setTitle();
+    } else if (VIEW === 'today' || VIEW === 'day') {
       const k = VIEW === 'today' ? today : VIEW_DAY;
       const dl = (byDay.get(k) || []).filter(match);
       if (dl.length) daysEl.append(dayBlock(k, dl));
@@ -177,7 +196,7 @@
           const dl = byDay.get(k).filter(match);
           if (!dl.length) continue;
           shown++;
-          daysEl.append(isAway(k) && !query ? awayBlock(k) : dayBlock(k, dl));
+          daysEl.append(dayBlock(k, dl));
         }
         if (!shown) daysEl.append(emptyState('No matches', 'No notes match “' + query + '”.'));
       }
@@ -339,6 +358,8 @@
   });
   window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
   $('pad').addEventListener('click', () => api.windows.popout({ view: 'today' }));
+  $('newWin').addEventListener('click', () => api.windows.newMain());
+  $('closeWin').addEventListener('click', () => api.windows.close());
   $('dock').addEventListener('click', () => api.windows.dock());
   $('pin').addEventListener('click', async () => {
     const on = await api.windows.pin($('pin').getAttribute('aria-pressed') !== 'true');
@@ -353,17 +374,15 @@
     today = await api.notes.today();
     setTitle(); paintFmt(); tick(); setInterval(tick, 10000);
     if (POPOUT) $('pin').setAttribute('aria-pressed', String(await api.windows.isPinned()));
-    popouts = await api.windows.list();
     syncStatus = await api.sync.status(); paintChip();
     version = await api.app.version(); upd = await api.updates.status(); paintUpdate();
     api.updates.onChange((s) => { upd = s; paintUpdate(); });
     await refresh();
     document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
-    if (VIEW !== 'day') entry.focus();
+    if (VIEW === 'all' || VIEW === 'today') entry.focus();
 
     api.notes.onChange(refresh);
     api.notes.onDayChange((k) => { today = k; setTitle(); render(); });
-    api.windows.onChange((list) => { popouts = list; render(); });
     api.sync.onChange((s) => { syncStatus = s; paintChip(); });
   })();
 })();
