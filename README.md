@@ -42,7 +42,8 @@ Daybook updates itself. It checks GitHub for a newer release when it starts and 
 downloads it in the background, and shows **Restart to update** in the top bar. If you quit instead,
 the update installs as Daybook closes. You can also use File → Check for Updates.
 
-To ship a new version: bump `version` in package.json, commit, and push a tag that matches it
-(for example `git tag v1.2.0 && git push origin v1.2.0`). The Release workflow builds the
-installer on Windows and publishes it to the repo's Releases page, which is where installed
-copies look for updates. The repo must stay public so the app can download releases without a password.
+To ship a new version: raise `version` in package.json (for example 1.1.0 to 1.2.0) and push to main.
+The Release workflow sees a version that hasn't been released, builds the installer on Windows, and
+publishes it to the repo's Releases page as `v<version>`, which is where installed copies look for
+updates. Pushes that don't change the version build nothing. The repo must stay public so the app can
+download releases without a password.

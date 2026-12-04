@@ -11,8 +11,7 @@
     "test": "node --test test/*.test.js",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "dist:mac": "electron-builder --mac zip --publish never",
-    "dist:linux": "electron-builder --linux AppImage --publish never",
-    "release": "npm version minor && git push --follow-tags"
+    "dist:linux": "electron-builder --linux AppImage --publish never"
   },
   "devDependencies": {
     "electron": "33.4.11",
