@@ -9,6 +9,8 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
 const pad = (n) => String(n).padStart(2, '0');
+const COLS = ['notes', 'trades'];
+const colOf = (c) => (COLS.includes(c) ? c : 'notes');
 const dayKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
 function emptyData() {
@@ -27,6 +29,7 @@ function normalize(data) {
       text: typeof l.text === 'string' ? l.text : '',
       updated: typeof l.updated === 'number' ? l.updated : Date.parse(l.t) || 0,
       deleted: !!l.deleted,
+      col: colOf(l.col),
     };
   }
   return out;
@@ -96,17 +99,30 @@ class Store extends EventEmitter {
     return Object.values(this.data.lines)
       .filter((l) => !l.deleted)
       .sort((a, b) => a.t.localeCompare(b.t))
-      .map(({ id, day, t, text }) => ({ id, day, t, text }));
+      .map(({ id, day, t, text, col }) => ({ id, day, t, text, col }));
   }
 
-  add(text, now = new Date()) {
+  // col: 'notes' (default) or 'trades'. Both columns are stamped the same way.
+  add(text, now = new Date(), col = 'notes') {
+    col = colOf(col);
     text = String(text || '').replace(/\s+$/, '');
     if (!text.trim()) return null;
     const id = now.getTime().toString(36) + crypto.randomBytes(4).toString('hex');
-    const line = { id, day: dayKey(now), t: now.toISOString(), text, updated: Date.now(), deleted: false };
+    const line = { id, day: dayKey(now), t: now.toISOString(), text, updated: Date.now(), deleted: false, col };
     this.data.lines[id] = line;
     this.changed('local');
-    return { id, day: line.day, t: line.t, text };
+    return { id, day: line.day, t: line.t, text, col };
+  }
+
+  // Move a line to the other column. It keeps its original time stamp.
+  move(id, col) {
+    const l = this.data.lines[id];
+    col = colOf(col);
+    if (!l || l.deleted || l.col === col) return false;
+    l.col = col;
+    l.updated = Math.max(Date.now(), l.updated + 1);
+    this.changed('local');
+    return true;
   }
 
   edit(id, text) {
@@ -141,4 +157,4 @@ class Store extends EventEmitter {
   }
 }
 
-module.exports = { Store, merge, normalize, dayKey, sameData };
+module.exports = { Store, merge, normalize, dayKey, sameData, COLS };

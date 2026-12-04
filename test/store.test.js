@@ -40,3 +40,18 @@ test('corrupt file is kept aside, not overwritten', () => {
   const s = new Store(f); s.add('new');
   assert.ok(fs.readdirSync(path.dirname(f)).some(n => n.includes('.broken-')));
 });
+
+test('trades column: same time stamp format, move keeps the stamp, old data defaults to notes', () => {
+  const f = tmp(); const s = new Store(f);
+  const when = new Date(2026, 11, 4, 9, 31);
+  const tr = s.add('Bought 100 AAPL @ 191.20', when, 'trades');
+  const nt = s.add('Market opened flat', when);
+  assert.equal(tr.col, 'trades'); assert.equal(nt.col, 'notes');
+  assert.equal(tr.t, nt.t);
+  s.move(nt.id, 'trades');
+  const moved = new Store(f).list().find(l => l.id === nt.id);
+  assert.equal(moved.col, 'trades'); assert.equal(moved.t, when.toISOString());
+  assert.equal(s.add('x', when, 'bogus').col, 'notes');
+  const legacy = { version: 1, lines: { a: { id: 'a', day: '2026-11-16', t: '2026-11-16T13:00:00.000Z', text: 'old', updated: 1 } } };
+  assert.equal(merge(legacy, { version: 1, lines: {} }).lines.a.col, 'notes');
+});

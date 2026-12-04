@@ -18,6 +18,7 @@
     <div class="spacer"></div>
     <button class="btn update" id="update" type="button" hidden></button>
     <input class="search" id="search" type="search" placeholder="Search notes" aria-label="Search notes">
+    <button class="btn" id="cols" type="button" aria-pressed="false" title="Show two columns side by side">Notes | Log</button>
     <button class="btn" id="fmt" type="button" title="Switch between 12-hour and 24-hour time">24h</button>
     <button class="btn main-only" id="newWin" type="button" title="Open another Daybook window, for example on another monitor (Ctrl+N)">New window</button>
     <button class="btn main-only" id="pad" type="button" title="Open today in a small window of its own (Ctrl+Shift+N)">Today pad ↗</button>
@@ -33,11 +34,18 @@
 
 <footer class="composer" id="composer">
   <div class="wrap">
-    <form class="compose" id="form">
-      <span class="clock" id="clock">--:--</span>
-      <textarea id="entry" rows="1" placeholder="Write a note…" aria-label="New note"></textarea>
-      <button class="add" id="add" type="submit" disabled>Add</button>
-    </form>
+    <div class="composers">
+      <form class="compose" id="form" data-col="notes">
+        <span class="clock">--:--</span>
+        <textarea id="entry" rows="1" placeholder="Write a note…" aria-label="New note"></textarea>
+        <button class="add" type="submit" disabled>Add</button>
+      </form>
+      <form class="compose trades" id="formT" data-col="trades">
+        <span class="clock">--:--</span>
+        <textarea id="entryT" rows="1" placeholder="Add to Log…" aria-label="New line in Log"></textarea>
+        <button class="add" type="submit" disabled>Add</button>
+      </form>
+    </div>
     <div class="hint" id="hint"><kbd>Enter</kbd> stamps the line with the current time · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a line break · click a note to edit it · drag a date or a time out of the window to pop it out</div>
   </div>
 </footer>

@@ -9,7 +9,25 @@
   const PREF_KEY = 'daybook.fmt';
 
   const $ = (id) => document.getElementById(id);
-  const daysEl = $('days'), entry = $('entry'), addBtn = $('add');
+  const daysEl = $('days'), entry = $('entry');
+  const COLS_KEY = 'daybook.cols';
+  let twoCols = false;
+  try { twoCols = localStorage.getItem(COLS_KEY) === '2'; } catch (_) {}
+  // Column names are yours to choose. The second column is stored as 'trades' inside the notes file.
+  const NAMES_KEY = 'daybook.colNames';
+  const DEFAULT_NAMES = { notes: 'Notes', trades: 'Log' };
+  let names = { ...DEFAULT_NAMES };
+  function loadNames() {
+    try { const n = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); names = { ...DEFAULT_NAMES, ...n }; } catch (_) { names = { ...DEFAULT_NAMES }; }
+  }
+  loadNames();
+  const nm = (col) => names[col === 'trades' ? 'trades' : 'notes'];
+  function rename(col, v) {
+    v = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 24) || DEFAULT_NAMES[col];
+    names = { ...names, [col]: v };
+    try { localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch (_) {}
+    paintNames(); render();
+  }
 
   let lines = [];
   let today = null;
@@ -110,7 +128,8 @@
     const rel = relLabel(k);
     if (rel) head.append(el('span', 'day-tag', rel));
     const tools = el('div', 'day-tools');
-    tools.append(el('span', 'day-count', dayLines.length + (dayLines.length === 1 ? ' note' : ' notes')));
+    const nTr = dayLines.filter((l) => l.col === 'trades').length, nNo = dayLines.length - nTr;
+    tools.append(el('span', 'day-count', nTr ? nm('notes') + ' ' + nNo + ' · ' + nm('trades') + ' ' + nTr : nNo + (nNo === 1 ? ' line' : ' lines')));
     const cp = el('button', 'linkbtn', 'Copy'); cp.type = 'button'; cp.title = 'Copy this day as text';
     cp.addEventListener('click', () => copyDay(k));
     tools.append(cp);
@@ -122,26 +141,79 @@
     head.append(tools);
     sec.append(head);
 
-    const ol = el('ol', 'lines');
-    for (const l of dayLines) {
-      const li = el('li', 'line' + (l.id === freshId ? ' fresh' : ''));
-      const st = el('time', 'stamp', fmtTime(l.t)); st.dateTime = l.t; st.title = new Date(l.t).toLocaleString();
-      const tx = editableText(l, 'text');
-      tearOff(st, l.text, (at) => stickOut(l, at));
-      st.title = new Date(l.t).toLocaleString() + ' · drag out of the window to make a sticky note';
-      const stick = el('button', 'stick', '↗'); stick.type = 'button';
-      stick.title = 'Pop out as a sticky note';
-      stick.setAttribute('aria-label', 'Pop out the note at ' + fmtTime(l.t) + ' as a sticky note');
-      stick.addEventListener('click', () => stickOut(l));
-      const del = el('button', 'del', '×'); del.type = 'button';
-      del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
-      del.addEventListener('click', async () => { await api.notes.remove(l.id); toast('Note deleted'); });
-      const acts = el('span', 'acts'); acts.append(stick, del);
-      li.append(st, tx, acts);
-      ol.append(li);
+    if (twoCols) {
+      const cols = el('div', 'cols');
+      for (const col of ['notes', 'trades']) {
+        const items = dayLines.filter((l) => l.col === col);
+        const c = el('div', 'col ' + col);
+        const h = el('div', 'col-head');
+        h.append(colTitle(col), el('span', 'n', String(items.length)));
+        const none = 'Nothing in ' + nm(col) + ' yet';
+        c.append(h);
+        if (items.length) { const ol = el('ol', 'lines'); items.forEach((l) => ol.append(lineItem(l, false))); c.append(ol); }
+        else c.append(el('div', 'col-empty', none));
+        cols.append(c);
+      }
+      sec.append(cols);
+    } else {
+      const ol = el('ol', 'lines');
+      dayLines.forEach((l) => ol.append(lineItem(l, true)));
+      sec.append(ol);
     }
-    sec.append(ol);
     return sec;
+  }
+
+  // Click a column title to rename it. Enter saves, Escape cancels, empty goes back to the default.
+  function colTitle(col) {
+    const t = el('span', 'col-title', nm(col));
+    t.tabIndex = 0;
+    t.title = 'Click to rename this column';
+    t.setAttribute('role', 'button');
+    const start = () => {
+      if (t.isContentEditable) return;
+      t.contentEditable = 'plaintext-only';
+      t.focus();
+      const r = document.createRange(); r.selectNodeContents(t); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    };
+    t.addEventListener('click', start);
+    t.addEventListener('keydown', (e) => {
+      if (!t.isContentEditable) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } return; }
+      if (e.key === 'Enter') { e.preventDefault(); t.blur(); }
+      if (e.key === 'Escape') { t.textContent = nm(col); t.blur(); }
+    });
+    t.addEventListener('blur', () => {
+      if (!t.isContentEditable) return;
+      t.contentEditable = 'false';
+      if (t.textContent.trim() !== nm(col)) { rename(col, t.textContent); toast('Column renamed'); }
+      else t.textContent = nm(col);
+    });
+    return t;
+  }
+
+  function lineItem(l, tagTrades) {
+    const li = el('li', 'line' + (l.id === freshId ? ' fresh' : ''));
+    const st = el('time', 'stamp', fmtTime(l.t)); st.dateTime = l.t;
+    st.title = new Date(l.t).toLocaleString() + ' · drag out of the window to make a sticky note';
+    tearOff(st, l.text, (at) => stickOut(l, at));
+    const tx = editableText(l, 'text');
+    const body = el('div', 'text-wrap');
+    if (tagTrades && l.col === 'trades') body.append(el('span', 'tag-trade', nm('trades')));
+    body.append(tx);
+    const other = l.col === 'trades' ? 'notes' : 'trades';
+    const mv = el('button', 'move', '⇄'); mv.type = 'button';
+    mv.title = 'Move to ' + nm(other) + ' (keeps its time)';
+    mv.setAttribute('aria-label', mv.title);
+    mv.addEventListener('click', async () => { await api.notes.move(l.id, other); toast('Moved to ' + nm(other)); });
+    const stick = el('button', 'stick', '↗'); stick.type = 'button';
+    stick.title = 'Pop out as a sticky note';
+    stick.setAttribute('aria-label', 'Pop out the note at ' + fmtTime(l.t) + ' as a sticky note');
+    stick.addEventListener('click', () => stickOut(l));
+    const del = el('button', 'del', '×'); del.type = 'button';
+    del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
+    del.addEventListener('click', async () => { await api.notes.remove(l.id); toast('Deleted'); });
+    const acts = el('span', 'acts'); acts.append(mv, stick, del);
+    li.append(st, body, acts);
+    return li;
   }
 
   function emptyState(title, text) {
@@ -175,6 +247,7 @@
         const meta = el('div', 'sticky-meta');
         const tm = el('time', 'stamp', fmtTime(l.t)); tm.dateTime = l.t;
         meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
+        if (l.col === 'trades') meta.append(el('span', 'tag-trade', nm('trades')));
         card.append(editableText(l, 'text sticky-text'), meta);
         daysEl.append(card);
       }
@@ -214,7 +287,10 @@
   }
   function copyDay(k) {
     const dl = lines.filter((l) => l.day === k);
-    const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + dl.map((l) => fmtTime(l.t) + '  ' + l.text).join('\n');
+    const fmtLines = (ls) => ls.map((l) => fmtTime(l.t) + '  ' + l.text).join('\n');
+    const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + (twoCols
+      ? ['notes', 'trades'].map((c) => { const ls = dl.filter((l) => l.col === c); return ls.length ? '\n' + nm(c) + '\n' + fmtLines(ls) : ''; }).join('')
+      : dl.map((l) => fmtTime(l.t) + '  ' + (l.col === 'trades' ? '[' + nm('trades') + '] ' : '') + l.text).join('\n'));
     navigator.clipboard.writeText(text).then(() => toast('Copied ' + fmtShort(k)), () => toast('Could not copy'));
   }
 
@@ -334,18 +410,21 @@
   });
   api.ui.onShowUpdate(() => { paintDialog(); $('accountDialog').showModal(); });
 
-  // ---------- composer ----------
-  function grow() { entry.style.height = 'auto'; entry.style.height = entry.scrollHeight + 'px'; addBtn.disabled = !entry.value.trim(); }
-  entry.addEventListener('input', grow);
-  entry.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } });
-  $('form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const v = entry.value.replace(/\s+$/, '');
-    if (!v.trim()) return;
-    entry.value = ''; grow(); entry.focus();
-    const line = await api.notes.add(v);
-    if (line) freshId = line.id;
-  });
+  // ---------- composer: one writing box per column, each stamps its line with the current time ----------
+  for (const form of document.querySelectorAll('form.compose')) {
+    const ta = form.querySelector('textarea'), add = form.querySelector('.add');
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; add.disabled = !ta.value.trim(); };
+    ta.addEventListener('input', grow);
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = ta.value.replace(/\s+$/, '');
+      if (!v.trim()) return;
+      ta.value = ''; grow(); ta.focus();
+      const line = await api.notes.add(v, form.dataset.col);
+      if (line) freshId = line.id;
+    });
+  }
 
   // ---------- header controls ----------
   $('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
@@ -357,6 +436,26 @@
     paintFmt(); tick(); render();
   });
   window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
+  function paintCols() {
+    document.body.classList.toggle('two', twoCols);
+    $('cols').setAttribute('aria-pressed', String(twoCols));
+    $('cols').title = twoCols ? 'Show everything in one column' : 'Show ' + nm('notes') + ' and ' + nm('trades') + ' side by side';
+  }
+  $('cols').addEventListener('click', () => {
+    twoCols = !twoCols;
+    try { localStorage.setItem(COLS_KEY, twoCols ? '2' : '1'); } catch (_) {}
+    paintCols(); paintNames(); render();
+  });
+  function paintNames() {
+    $('cols').textContent = nm('notes') + ' | ' + nm('trades');
+    $('entry').placeholder = twoCols ? 'Add to ' + nm('notes') + '…' : 'Write a note…';
+    $('entryT').placeholder = 'Add to ' + nm('trades') + '…';
+    $('entry').setAttribute('aria-label', 'New line in ' + nm('notes'));
+    $('entryT').setAttribute('aria-label', 'New line in ' + nm('trades'));
+    setTitle();
+  }
+  window.addEventListener('storage', (e) => { if (e.key === NAMES_KEY) { loadNames(); paintNames(); render(); } });
+  window.addEventListener('storage', (e) => { if (e.key === COLS_KEY) { twoCols = e.newValue === '2'; paintCols(); render(); } });
   $('pad').addEventListener('click', () => api.windows.popout({ view: 'today' }));
   $('newWin').addEventListener('click', () => api.windows.newMain());
   $('closeWin').addEventListener('click', () => api.windows.close());
@@ -367,12 +466,12 @@
     toast(on ? 'Pinned on top' : 'Unpinned');
   });
 
-  function tick() { $('clock').textContent = fmtTime(new Date().toISOString()); }
+  function tick() { const t = fmtTime(new Date().toISOString()); document.querySelectorAll('.clock').forEach((c) => { c.textContent = t; }); }
 
   // ---------- start ----------
   (async function start() {
     today = await api.notes.today();
-    setTitle(); paintFmt(); tick(); setInterval(tick, 10000);
+    setTitle(); paintFmt(); paintCols(); paintNames(); tick(); setInterval(tick, 10000);
     if (POPOUT) $('pin').setAttribute('aria-pressed', String(await api.windows.isPinned()));
     syncStatus = await api.sync.status(); paintChip();
     version = await api.app.version(); upd = await api.updates.status(); paintUpdate();
