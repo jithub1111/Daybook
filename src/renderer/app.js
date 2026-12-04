@@ -1,0 +1,369 @@
+'use strict';
+(function () {
+  const api = window.daybook;
+  const params = new URLSearchParams(location.search);
+  const VIEW = params.get('view') || 'all'; // all | today | day
+  const VIEW_DAY = params.get('day');
+  const POPOUT = params.get('popout') === '1';
+  const PREF_KEY = 'daybook.fmt';
+
+  const $ = (id) => document.getElementById(id);
+  const daysEl = $('days'), entry = $('entry'), addBtn = $('add');
+
+  let lines = [];
+  let today = null;
+  let popouts = [];
+  let use24 = true;
+  let query = '';
+  let freshId = null;
+  let syncStatus = null;
+
+  try { use24 = localStorage.getItem(PREF_KEY) !== '12'; } catch (_) {}
+  if (POPOUT) document.body.classList.add('popout');
+  if (VIEW === 'day') $('composer').hidden = true;
+
+  // ---------- formatting ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const keyOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  function fmtTime(iso) {
+    const d = new Date(iso);
+    if (use24) return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return (d.getHours() % 12 || 12) + ':' + pad(d.getMinutes()) + (d.getHours() < 12 ? ' am' : ' pm');
+  }
+  const fmtDate = (k) => parseKey(k).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const fmtShort = (k) => parseKey(k).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const fmtWeekday = (k) => parseKey(k).toLocaleDateString(undefined, { weekday: 'long' });
+  function relLabel(k) {
+    if (k === today) return 'Today';
+    const y = parseKey(today); y.setDate(y.getDate() - 1);
+    return k === keyOf(y) ? 'Yesterday' : '';
+  }
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800);
+  }
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  // ---------- window title ----------
+  function setTitle() {
+    if (VIEW === 'today') document.title = 'Today · ' + fmtShort(today) + ' — Daybook';
+    else if (VIEW === 'day') document.title = fmtDate(VIEW_DAY) + ' — Daybook';
+    else document.title = 'Daybook';
+    if (POPOUT) $('brand').innerHTML = VIEW === 'today' ? 'Today <em>pad</em>' : 'Day<em>book</em>';
+  }
+
+  // ---------- render ----------
+  function highlight(node, text) {
+    node.textContent = '';
+    if (!query) { node.textContent = text; return; }
+    const lower = text.toLowerCase(), q = query.toLowerCase();
+    let i = 0, j;
+    while ((j = lower.indexOf(q, i)) !== -1) {
+      node.append(text.slice(i, j));
+      node.append(el('mark', null, text.slice(j, j + q.length)));
+      i = j + q.length;
+    }
+    node.append(text.slice(i));
+  }
+
+  const isAway = (k) => !POPOUT && popouts.some((p) => (p.view === 'day' && p.day === k) || (p.view === 'today' && k === today));
+
+  function awayBlock(k) {
+    const sec = el('section', 'day away');
+    const head = el('div', 'day-head');
+    head.append(el('h2', 'day-date', fmtDate(k)), el('span', 'away-note', 'Open in its own window'));
+    const tools = el('div', 'day-tools');
+    const show = el('button', 'linkbtn', 'Show window'); show.type = 'button';
+    show.addEventListener('click', () => api.windows.popout(k === today ? { view: 'today' } : { view: 'day', day: k }));
+    tools.append(show);
+    head.append(tools);
+    sec.append(head);
+    return sec;
+  }
+
+  function dayBlock(k, dayLines) {
+    const sec = el('section', 'day');
+    sec.dataset.day = k;
+    const head = el('div', 'day-head');
+    head.append(el('h2', 'day-date', fmtDate(k)), el('span', 'day-weekday', fmtWeekday(k)));
+    const rel = relLabel(k);
+    if (rel) head.append(el('span', 'day-tag', rel));
+    const tools = el('div', 'day-tools');
+    tools.append(el('span', 'day-count', dayLines.length + (dayLines.length === 1 ? ' note' : ' notes')));
+    const cp = el('button', 'linkbtn', 'Copy'); cp.type = 'button'; cp.title = 'Copy this day as text';
+    cp.addEventListener('click', () => copyDay(k));
+    tools.append(cp);
+    if (!POPOUT) {
+      const pop = el('button', 'linkbtn', 'Pop out ↗'); pop.type = 'button'; pop.title = 'Open this day in its own window';
+      pop.addEventListener('click', () => popOut(k));
+      tools.append(pop);
+      // Drag a date heading outside the window to tear the day off into its own window.
+      head.draggable = true;
+      head.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', fmtDate(k)); e.dataTransfer.effectAllowed = 'move'; });
+      head.addEventListener('dragend', (e) => {
+        const outside = e.screenX < window.screenX || e.screenX > window.screenX + window.outerWidth || e.screenY < window.screenY || e.screenY > window.screenY + window.outerHeight;
+        if (outside && e.dataTransfer.dropEffect === 'none') popOut(k, { x: e.screenX, y: e.screenY });
+      });
+    }
+    head.append(tools);
+    sec.append(head);
+
+    const ol = el('ol', 'lines');
+    for (const l of dayLines) {
+      const li = el('li', 'line' + (l.id === freshId ? ' fresh' : ''));
+      const st = el('time', 'stamp', fmtTime(l.t)); st.dateTime = l.t; st.title = new Date(l.t).toLocaleString();
+      const tx = el('div', 'text');
+      highlight(tx, l.text);
+      tx.contentEditable = 'plaintext-only';
+      tx.spellcheck = true;
+      tx.setAttribute('role', 'textbox');
+      tx.setAttribute('aria-label', 'Note at ' + fmtTime(l.t));
+      tx.addEventListener('focus', () => { if (query) tx.textContent = l.text; });
+      tx.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tx.blur(); }
+        if (e.key === 'Escape') { tx.textContent = l.text; tx.blur(); }
+      });
+      tx.addEventListener('blur', async () => {
+        const v = tx.innerText.replace(/\n+$/, '');
+        if (v === l.text) { highlight(tx, l.text); return; }
+        if (!v.trim()) { await api.notes.remove(l.id); toast('Note deleted'); return; }
+        await api.notes.edit(l.id, v); toast('Note updated');
+      });
+      const del = el('button', 'del', '×'); del.type = 'button';
+      del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
+      del.addEventListener('click', async () => { await api.notes.remove(l.id); toast('Note deleted'); });
+      li.append(st, tx, del);
+      ol.append(li);
+    }
+    sec.append(ol);
+    return sec;
+  }
+
+  function emptyState(title, text) {
+    const e = el('div', 'empty');
+    e.append(el('h2', null, title), el('p', null, text));
+    return e;
+  }
+
+  function render() {
+    // Don't redraw under someone who is editing a note.
+    const active = document.activeElement;
+    if (active && active.classList && active.classList.contains('text')) { render.pending = true; return; }
+    render.pending = false;
+
+    const scroller = document.scrollingElement;
+    const atBottom = scroller.scrollTop + window.innerHeight >= scroller.scrollHeight - 80;
+    daysEl.textContent = '';
+
+    const byDay = new Map();
+    for (const l of lines) { if (!byDay.has(l.day)) byDay.set(l.day, []); byDay.get(l.day).push(l); }
+    const match = (l) => !query || l.text.toLowerCase().includes(query.toLowerCase());
+
+    if (VIEW === 'today' || VIEW === 'day') {
+      const k = VIEW === 'today' ? today : VIEW_DAY;
+      const dl = (byDay.get(k) || []).filter(match);
+      if (dl.length) daysEl.append(dayBlock(k, dl));
+      else if (query) daysEl.append(emptyState('No matches', 'Nothing on this day matches “' + query + '”.'));
+      else if (VIEW === 'today') daysEl.append(emptyState(fmtDate(k), 'Nothing yet today. Type below and press Enter.'));
+      else daysEl.append(emptyState(fmtDate(k), 'This day has no notes left.'));
+    } else {
+      const keys = [...byDay.keys()].sort();
+      if (!keys.length) {
+        daysEl.append(emptyState('Start today’s page', 'Type a note below and press Enter. Today’s date goes at the top of the page and every line gets the time you wrote it.'));
+      } else {
+        let shown = 0;
+        for (const k of keys) {
+          const dl = byDay.get(k).filter(match);
+          if (!dl.length) continue;
+          shown++;
+          daysEl.append(isAway(k) && !query ? awayBlock(k) : dayBlock(k, dl));
+        }
+        if (!shown) daysEl.append(emptyState('No matches', 'No notes match “' + query + '”.'));
+      }
+    }
+    if ((atBottom || freshId) && !query) scroller.scrollTop = scroller.scrollHeight;
+    freshId = null;
+  }
+  document.addEventListener('focusout', () => { setTimeout(() => { if (render.pending) render(); }, 0); });
+
+  async function refresh() { lines = await api.notes.list(); render(); }
+
+  // ---------- actions ----------
+  function popOut(k, at) {
+    api.windows.popout(k === today ? { view: 'today' } : { view: 'day', day: k }, at);
+  }
+  function copyDay(k) {
+    const dl = lines.filter((l) => l.day === k);
+    const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + dl.map((l) => fmtTime(l.t) + '  ' + l.text).join('\n');
+    navigator.clipboard.writeText(text).then(() => toast('Copied ' + fmtShort(k)), () => toast('Could not copy'));
+  }
+
+  // ---------- account / sync ----------
+  const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+
+  function chipText(s) {
+    if (!s.signedIn) return s.state === 'signing-in' ? 'Signing in…' : 'On this computer';
+    if (s.state === 'syncing') return 'Syncing…';
+    if (s.state === 'error') return 'Not synced: ' + (s.message || 'try again');
+    return 'Synced · ' + (s.email || 'Google Drive');
+  }
+  function paintChip() {
+    if (!syncStatus) return;
+    $('account').dataset.state = syncStatus.signedIn ? syncStatus.state : (syncStatus.state === 'signing-in' ? 'signing-in' : 'signed-out');
+    $('accountText').textContent = chipText(syncStatus);
+    if ($('accountDialog').open) paintDialog();
+  }
+  function btn(label, cls, onClick, html) {
+    const b = el('button', 'btn' + (cls ? ' ' + cls : '')); b.type = 'button';
+    if (html) b.innerHTML = html; else b.textContent = label;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  function showErr(msg) { const e = $('accErr'); e.textContent = msg || ''; e.hidden = !msg; }
+  function paintDialog() {
+    const s = syncStatus, body = $('accBody'), actions = $('accActions');
+    body.textContent = ''; actions.textContent = '';
+    const close = btn('Close', '', () => $('accountDialog').close());
+
+    if (s.signedIn) {
+      body.append(el('p', null, 'Your notes are saved on this computer and synced to your Google account. Sign in with the same account on another computer to see them there too.'));
+      const dl = el('dl', 'where');
+      dl.append(el('dt', null, 'Account'), el('dd', null, s.email || 'Google account'));
+      dl.append(el('dt', null, 'Last synced'), el('dd', null, s.lastSync ? new Date(s.lastSync).toLocaleString() : (s.state === 'syncing' ? 'Syncing now…' : 'Not yet')));
+      dl.append(el('dt', null, 'Stored in'), el('dd', null, 'A private Daybook folder in your Google Drive that other apps can’t see'));
+      body.append(dl);
+      showErr(s.state === 'error' ? s.message : '');
+      actions.append(
+        btn('Sign out', '', async () => { await api.sync.signOut(); toast('Signed out'); }),
+        btn('Open notes folder', '', () => api.app.openDataFolder()),
+        btn('Sync now', 'primary', async () => { const r = await api.sync.now(); if (!r.ok) showErr(r.message); else toast('Synced'); }),
+      );
+      return;
+    }
+
+    if (!s.configured) {
+      body.append(el('p', null, 'Your notes are saved on this computer. To also sync them to your Google account, Daybook needs a Google sign-in key. You only do this once.'));
+      const steps = el('ol');
+      ['In Google Cloud Console, create a project and turn on the Google Drive API.',
+       'Under OAuth consent screen, choose External, fill in the app name, then click Publish app (otherwise Google signs you out every 7 days).',
+       'Under Credentials, create an OAuth client ID of type Desktop app.',
+       'Paste its client ID and client secret here.'].forEach((t) => steps.append(el('li', null, t)));
+      body.append(steps);
+      const idL = el('label', null, 'Client ID'); const id = el('input'); id.id = 'clientId'; id.placeholder = '1234-abc.apps.googleusercontent.com'; idL.append(id);
+      const secL = el('label', null, 'Client secret'); const sec = el('input'); sec.id = 'clientSecret'; sec.placeholder = 'GOCSPX-…'; secL.append(sec);
+      body.append(idL, secL);
+      showErr('');
+      actions.append(
+        btn('Open Google Cloud Console', '', () => api.app.openSetupGuide()),
+        close,
+        btn('Save', 'primary', async () => {
+          const r = await api.sync.configure(id.value, sec.value);
+          if (!r.ok) { showErr(r.message); return; }
+          syncStatus = await api.sync.status(); paintDialog(); paintChip();
+        }),
+      );
+      return;
+    }
+
+    body.append(el('p', null, 'Your notes are saved on this computer. Sign in with Google to back them up to your Google Drive and see them on your other computers.'));
+    body.append(el('p', 'muted', 'Daybook only asks for its own private folder in your Drive. It can’t see your other files or your email.'));
+    if (s.state === 'signing-in') body.append(el('p', 'muted', 'A Google sign-in page is open in your browser. Finish there and come back.'));
+    showErr(s.state !== 'signing-in' ? s.message && /sign/i.test(s.message) && !/Signed out/.test(s.message) ? s.message : '' : '');
+    actions.append(
+      btn('Open notes folder', '', () => api.app.openDataFolder()),
+      close,
+      btn('', 'primary gbtn', async () => {
+        showErr('');
+        const r = await api.sync.signIn();
+        if (!r.ok) showErr(r.message); else { toast('Signed in'); }
+      }, G_ICON + '<span>' + (s.state === 'signing-in' ? 'Open sign-in page again' : 'Sign in with Google') + '</span>'),
+    );
+  }
+  $('account').addEventListener('click', () => { paintDialog(); $('accountDialog').showModal(); });
+
+  // ---------- updates ----------
+  let upd = null, version = '';
+  function updText(s) {
+    if (!s.enabled) return 'Updates work in the installed app';
+    switch (s.state) {
+      case 'checking': return 'Checking for updates…';
+      case 'downloading': return 'Downloading version ' + s.version + '… ' + (s.percent || 0) + '%';
+      case 'ready': return 'Version ' + s.version + ' is ready to install';
+      case 'current': return 'You have the latest version';
+      case 'error': return s.message;
+      default: return '';
+    }
+  }
+  function paintUpdate() {
+    if (!upd) return;
+    const b = $('update');
+    b.dataset.state = upd.state;
+    if (upd.state === 'ready') { b.hidden = false; b.textContent = 'Restart to update'; b.title = 'Install Daybook ' + upd.version + ' and reopen'; }
+    else if (upd.state === 'downloading' && !POPOUT) { b.hidden = false; b.textContent = 'Updating… ' + (upd.percent || 0) + '%'; b.title = 'Downloading Daybook ' + upd.version; }
+    else b.hidden = true;
+    const t = updText(upd);
+    $('verText').textContent = 'Daybook ' + version + (t ? ' · ' + t : '');
+    const c = $('checkUpd');
+    c.hidden = !upd.enabled || upd.state === 'downloading' || upd.state === 'checking';
+    c.textContent = upd.state === 'ready' ? 'Restart now' : 'Check for updates';
+  }
+  $('update').addEventListener('click', () => { if (upd && upd.state === 'ready') api.updates.install(); });
+  $('checkUpd').addEventListener('click', async () => {
+    if (upd && upd.state === 'ready') { api.updates.install(); return; }
+    upd = await api.updates.check(); paintUpdate();
+  });
+  api.ui.onShowUpdate(() => { paintDialog(); $('accountDialog').showModal(); });
+
+  // ---------- composer ----------
+  function grow() { entry.style.height = 'auto'; entry.style.height = entry.scrollHeight + 'px'; addBtn.disabled = !entry.value.trim(); }
+  entry.addEventListener('input', grow);
+  entry.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit(); } });
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = entry.value.replace(/\s+$/, '');
+    if (!v.trim()) return;
+    entry.value = ''; grow(); entry.focus();
+    const line = await api.notes.add(v);
+    if (line) freshId = line.id;
+  });
+
+  // ---------- header controls ----------
+  $('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
+  api.ui.onFind(() => { $('search').focus(); $('search').select(); });
+  function paintFmt() { $('fmt').textContent = use24 ? '24h' : '12h'; }
+  $('fmt').addEventListener('click', () => {
+    use24 = !use24;
+    try { localStorage.setItem(PREF_KEY, use24 ? '24' : '12'); } catch (_) {}
+    paintFmt(); tick(); render();
+  });
+  window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
+  $('pad').addEventListener('click', () => api.windows.popout({ view: 'today' }));
+  $('dock').addEventListener('click', () => api.windows.dock());
+  $('pin').addEventListener('click', async () => {
+    const on = await api.windows.pin($('pin').getAttribute('aria-pressed') !== 'true');
+    $('pin').setAttribute('aria-pressed', String(on));
+    toast(on ? 'Pinned on top' : 'Unpinned');
+  });
+
+  function tick() { $('clock').textContent = fmtTime(new Date().toISOString()); }
+
+  // ---------- start ----------
+  (async function start() {
+    today = await api.notes.today();
+    setTitle(); paintFmt(); tick(); setInterval(tick, 10000);
+    if (POPOUT) $('pin').setAttribute('aria-pressed', String(await api.windows.isPinned()));
+    popouts = await api.windows.list();
+    syncStatus = await api.sync.status(); paintChip();
+    version = await api.app.version(); upd = await api.updates.status(); paintUpdate();
+    api.updates.onChange((s) => { upd = s; paintUpdate(); });
+    await refresh();
+    document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
+    if (VIEW !== 'day') entry.focus();
+
+    api.notes.onChange(refresh);
+    api.notes.onDayChange((k) => { today = k; setTitle(); render(); });
+    api.windows.onChange((list) => { popouts = list; render(); });
+    api.sync.onChange((s) => { syncStatus = s; paintChip(); });
+  })();
+})();

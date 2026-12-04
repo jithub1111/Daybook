@@ -1,0 +1,300 @@
+'use strict';
+// Google sign-in and Google Drive sync.
+// Sign-in uses Google's desktop flow: the system browser opens Google's page, and Google
+// sends the result back to a one-time server on 127.0.0.1. Notes are kept in the hidden
+// "app data" folder of the person's own Google Drive, which only Daybook can see.
+
+const http = require('http');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { EventEmitter } = require('events');
+
+const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
+const DRIVE = 'https://www.googleapis.com/drive/v3';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/drive.appdata'];
+const FILE_NAME = 'daybook-notes.json';
+
+const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+class GoogleSync extends EventEmitter {
+  /**
+   * @param {object} o
+   * @param {import('./store').Store} o.store
+   * @param {string} o.dir           folder for account and config files
+   * @param {string[]} o.configPaths places to look for google-oauth.json
+   * @param {(url:string)=>void} o.openBrowser
+   * @param {{isEncryptionAvailable():boolean, encryptString(s:string):Buffer, decryptString(b:Buffer):string}} o.crypt
+   */
+  constructor({ store, dir, configPaths, openBrowser, crypt }) {
+    super();
+    this.store = store;
+    this.dir = dir;
+    this.configPaths = configPaths;
+    this.openBrowser = openBrowser;
+    this.crypt = crypt;
+    this.account = null; // { email, refreshToken }
+    this.access = null; // { token, expires }
+    this.fileId = null;
+    this.state = 'signed-out'; // signed-out | signing-in | syncing | synced | error
+    this.message = '';
+    this.lastSync = null;
+    this.timer = null;
+    this.running = null;
+    this.again = false;
+    this.loadAccount();
+    store.on('change', (source) => { if (source === 'local') this.schedule(2000); });
+  }
+
+  // ----- status -----
+  status() {
+    return {
+      configured: !!this.config(),
+      signedIn: !!this.account,
+      email: this.account ? this.account.email : null,
+      state: this.state,
+      message: this.message,
+      lastSync: this.lastSync,
+    };
+  }
+  set(state, message = '') {
+    this.state = state;
+    this.message = message;
+    this.emit('status', this.status());
+  }
+
+  // ----- config (OAuth client) -----
+  config() {
+    for (const p of this.configPaths) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+        const c = raw.installed || raw.web || raw; // accepts the file Google lets you download
+        if (c.client_id) return { clientId: c.client_id, clientSecret: c.client_secret || '' };
+      } catch (_) {}
+    }
+    return null;
+  }
+  saveConfig(clientId, clientSecret) {
+    clientId = String(clientId || '').trim();
+    clientSecret = String(clientSecret || '').trim();
+    if (!/\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error('That client ID should end in .apps.googleusercontent.com');
+    fs.mkdirSync(this.dir, { recursive: true });
+    fs.writeFileSync(path.join(this.dir, 'google-oauth.json'), JSON.stringify({ installed: { client_id: clientId, client_secret: clientSecret } }, null, 2));
+    this.emit('status', this.status());
+  }
+
+  // ----- account file (refresh token, encrypted by the OS keychain when available) -----
+  accountFile() { return path.join(this.dir, 'google-account.bin'); }
+  loadAccount() {
+    try {
+      const buf = fs.readFileSync(this.accountFile());
+      const json = buf[0] === 0x7b ? buf.toString('utf8') : this.crypt.decryptString(buf);
+      const a = JSON.parse(json);
+      if (a.refreshToken) { this.account = a; this.state = 'synced'; }
+    } catch (_) { this.account = null; }
+  }
+  saveAccount() {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const json = JSON.stringify(this.account);
+    const data = this.crypt.isEncryptionAvailable() ? this.crypt.encryptString(json) : Buffer.from(json, 'utf8');
+    fs.writeFileSync(this.accountFile(), data, { mode: 0o600 });
+  }
+
+  // ----- sign in / out -----
+  async signIn() {
+    const cfg = this.config();
+    if (!cfg) throw new Error('Google sign-in is not set up yet.');
+    if (this.pendingSignIn) { this.openBrowser(this.pendingSignIn.url); return this.pendingSignIn.promise; }
+    this.set('signing-in', 'Finish signing in in your browser');
+
+    const verifier = b64url(crypto.randomBytes(48));
+    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+    const state = b64url(crypto.randomBytes(16));
+
+    let server;
+    const promise = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => { server.close(); reject(new Error('Sign-in timed out. Try again.')); }, 5 * 60 * 1000);
+      server = http.createServer(async (req, res) => {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        if (u.pathname !== '/') { res.writeHead(404); res.end(); return; }
+        const done = (ok, text) => {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(`<!doctype html><meta charset="utf-8"><title>Daybook</title><body style="font:16px system-ui;padding:48px;text-align:center"><h2>${ok ? 'You are signed in to Daybook' : 'Sign-in did not finish'}</h2><p>${text}</p></body>`);
+          clearTimeout(timeout);
+          server.close();
+        };
+        if (u.searchParams.get('state') !== state) { done(false, 'This sign-in link is out of date. Start again from Daybook.'); reject(new Error('Sign-in was interrupted. Try again.')); return; }
+        if (u.searchParams.get('error')) { done(false, 'Google said: ' + u.searchParams.get('error') + '. You can close this tab.'); reject(new Error('Sign-in was cancelled.')); return; }
+        try {
+          const port = server.address().port;
+          const tok = await this.post(TOKEN_URL, {
+            code: u.searchParams.get('code'),
+            client_id: cfg.clientId,
+            client_secret: cfg.clientSecret,
+            code_verifier: verifier,
+            redirect_uri: `http://127.0.0.1:${port}`,
+            grant_type: 'authorization_code',
+          });
+          if (!tok.refresh_token) throw new Error('Google did not return a sign-in token.');
+          const email = emailFromIdToken(tok.id_token);
+          this.account = { email, refreshToken: tok.refresh_token };
+          this.access = { token: tok.access_token, expires: Date.now() + (tok.expires_in - 60) * 1000 };
+          this.fileId = null;
+          this.saveAccount();
+          done(true, 'Your notes will sync to ' + escapeHtml(email || 'your Google account') + '. You can close this tab.');
+          resolve();
+        } catch (e) {
+          done(false, escapeHtml(e.message));
+          reject(e);
+        }
+      });
+      server.on('error', reject);
+      server.listen(0, '127.0.0.1');
+    });
+
+    await new Promise((r) => server.once('listening', r));
+    const port = server.address().port;
+    const url = AUTH_URL + '?' + new URLSearchParams({
+      client_id: cfg.clientId,
+      redirect_uri: `http://127.0.0.1:${port}`,
+      response_type: 'code',
+      scope: SCOPES.join(' '),
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state,
+      access_type: 'offline',
+      prompt: 'consent select_account',
+    });
+    this.pendingSignIn = { url, promise };
+    this.openBrowser(url);
+    try {
+      await promise;
+      this.set('syncing', 'Signed in');
+      await this.syncNow();
+    } catch (e) {
+      this.set(this.account ? 'error' : 'signed-out', e.message);
+      throw e;
+    } finally {
+      this.pendingSignIn = null;
+    }
+  }
+
+  async signOut() {
+    const a = this.account;
+    this.account = null;
+    this.access = null;
+    this.fileId = null;
+    clearTimeout(this.timer);
+    try { fs.unlinkSync(this.accountFile()); } catch (_) {}
+    this.set('signed-out', 'Signed out. Your notes stay on this computer.');
+    if (a) { try { await fetch(REVOKE_URL + '?token=' + encodeURIComponent(a.refreshToken), { method: 'POST' }); } catch (_) {} }
+  }
+
+  // ----- tokens and HTTP -----
+  async post(url, form) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const err = new Error(j.error_description || j.error || 'Google returned ' + r.status);
+      err.code = j.error;
+      throw err;
+    }
+    return j;
+  }
+  async token() {
+    if (this.access && this.access.expires > Date.now()) return this.access.token;
+    const cfg = this.config();
+    if (!cfg) throw new Error('Google sign-in is not set up.');
+    try {
+      const j = await this.post(TOKEN_URL, { client_id: cfg.clientId, client_secret: cfg.clientSecret, refresh_token: this.account.refreshToken, grant_type: 'refresh_token' });
+      this.access = { token: j.access_token, expires: Date.now() + (j.expires_in - 60) * 1000 };
+      return this.access.token;
+    } catch (e) {
+      if (e.code === 'invalid_grant') {
+        await this.signOut();
+        throw new Error('Your Google sign-in expired. Sign in again to keep syncing.');
+      }
+      throw e;
+    }
+  }
+  async api(url, opts = {}) {
+    const tok = await this.token();
+    const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + tok } });
+    if (r.status === 401) { this.access = null; }
+    if (!r.ok) {
+      const text = await r.text().catch(() => '');
+      let msg = 'Google Drive returned ' + r.status;
+      try { msg = JSON.parse(text).error.message || msg; } catch (_) {}
+      const e = new Error(msg); e.status = r.status; throw e;
+    }
+    return r;
+  }
+
+  // ----- Drive file -----
+  async findFile() {
+    if (this.fileId) return this.fileId;
+    const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name = '${FILE_NAME}' and trashed = false`, fields: 'files(id,modifiedTime)', orderBy: 'modifiedTime desc' });
+    const j = await (await this.api(`${DRIVE}/files?${q}`)).json();
+    this.fileId = j.files && j.files[0] ? j.files[0].id : null;
+    return this.fileId;
+  }
+  async download(id) {
+    const r = await this.api(`${DRIVE}/files/${id}?alt=media`);
+    return r.json();
+  }
+  async upload(data) {
+    const body = JSON.stringify(data);
+    if (this.fileId) {
+      await this.api(`${UPLOAD}/files/${this.fileId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      return;
+    }
+    const boundary = 'daybook' + crypto.randomBytes(8).toString('hex');
+    const meta = JSON.stringify({ name: FILE_NAME, parents: ['appDataFolder'], mimeType: 'application/json' });
+    const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+    const r = await this.api(`${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
+    this.fileId = (await r.json()).id;
+  }
+
+  // ----- sync -----
+  schedule(ms) {
+    if (!this.account) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.syncNow().catch(() => {}), ms);
+  }
+  async syncNow() {
+    if (!this.account) return;
+    if (this.running) { this.again = true; return this.running; }
+    this.running = (async () => {
+      this.set('syncing', 'Syncing…');
+      try {
+        const id = await this.findFile();
+        if (id) {
+          try { this.store.mergeIn(await this.download(id)); }
+          catch (e) { if (e.status === 404) this.fileId = null; else throw e; }
+        }
+        await this.upload(this.store.data);
+        this.lastSync = new Date().toISOString();
+        this.set('synced', '');
+      } catch (e) {
+        if (this.account) this.set('error', e.message || 'Could not reach Google Drive');
+        throw e;
+      } finally {
+        this.running = null;
+        if (this.again) { this.again = false; this.schedule(500); }
+        else this.schedule(5 * 60 * 1000);
+      }
+    })();
+    return this.running;
+  }
+}
+
+function emailFromIdToken(idToken) {
+  try { return JSON.parse(Buffer.from(idToken.split('.')[1], 'base64').toString('utf8')).email || null; }
+  catch (_) { return null; }
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+module.exports = { GoogleSync, emailFromIdToken };

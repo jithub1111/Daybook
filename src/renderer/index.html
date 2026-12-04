@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daybook</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <div class="brand" id="brand">Day<em>book</em></div>
+    <button class="chip" id="account" type="button" data-state="signed-out" title="Where your notes are saved">
+      <span class="dot"></span><span id="accountText">On this computer</span>
+    </button>
+    <div class="spacer"></div>
+    <button class="btn update" id="update" type="button" hidden></button>
+    <input class="search" id="search" type="search" placeholder="Search notes" aria-label="Search notes">
+    <button class="btn" id="fmt" type="button" title="Switch between 12-hour and 24-hour time">24h</button>
+    <button class="btn main-only" id="pad" type="button" title="Open today in a small window of its own (Ctrl+Shift+N)">Today pad ↗</button>
+    <button class="btn pop-only" id="pin" type="button" aria-pressed="false" title="Keep this window above other windows">Pin</button>
+    <button class="btn pop-only" id="dock" type="button" title="Close this window and go back to the main window">Dock</button>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap" id="days"></div>
+</main>
+
+<footer class="composer" id="composer">
+  <div class="wrap">
+    <form class="compose" id="form">
+      <span class="clock" id="clock">--:--</span>
+      <textarea id="entry" rows="1" placeholder="Write a note…" aria-label="New note"></textarea>
+      <button class="add" id="add" type="submit" disabled>Add</button>
+    </form>
+    <div class="hint" id="hint"><kbd>Enter</kbd> stamps the line with the current time · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a line break · click a note to edit it · drag a date out of the window to pop it out</div>
+  </div>
+</footer>
+
+<dialog id="accountDialog" aria-labelledby="accTitle">
+  <form method="dialog" class="dlg" id="accForm">
+    <h2 id="accTitle">Where your notes are saved</h2>
+    <div id="accBody"></div>
+    <p class="err" id="accErr" hidden></p>
+    <div class="dlg-actions" id="accActions"></div>
+    <div class="ver" id="ver"><span id="verText">Daybook</span><button class="linkbtn" id="checkUpd" type="button">Check for updates</button></div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

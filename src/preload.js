@@ -1,0 +1,50 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const on = (channel) => (fn) => {
+  const h = (_e, payload) => fn(payload);
+  ipcRenderer.on(channel, h);
+  return () => ipcRenderer.removeListener(channel, h);
+};
+
+contextBridge.exposeInMainWorld('daybook', {
+  platform: process.platform,
+  notes: {
+    list: () => ipcRenderer.invoke('notes:list'),
+    add: (text) => ipcRenderer.invoke('notes:add', text),
+    edit: (id, text) => ipcRenderer.invoke('notes:edit', id, text),
+    remove: (id) => ipcRenderer.invoke('notes:remove', id),
+    today: () => ipcRenderer.invoke('notes:today'),
+    onChange: on('notes:changed'),
+    onDayChange: on('day:changed'),
+  },
+  windows: {
+    popout: (spec, at) => ipcRenderer.invoke('win:popout', spec, at),
+    list: () => ipcRenderer.invoke('win:list'),
+    dock: () => ipcRenderer.invoke('win:dock'),
+    pin: (on) => ipcRenderer.invoke('win:pin', on),
+    isPinned: () => ipcRenderer.invoke('win:isPinned'),
+    bounds: () => ipcRenderer.invoke('win:bounds'),
+    onChange: on('windows:changed'),
+  },
+  sync: {
+    status: () => ipcRenderer.invoke('sync:status'),
+    signIn: () => ipcRenderer.invoke('sync:signin'),
+    signOut: () => ipcRenderer.invoke('sync:signout'),
+    now: () => ipcRenderer.invoke('sync:now'),
+    configure: (id, secret) => ipcRenderer.invoke('sync:configure', id, secret),
+    onChange: on('sync:changed'),
+  },
+  updates: {
+    status: () => ipcRenderer.invoke('update:status'),
+    check: () => ipcRenderer.invoke('update:check'),
+    install: () => ipcRenderer.invoke('update:install'),
+    onChange: on('update:changed'),
+  },
+  app: {
+    version: () => ipcRenderer.invoke('app:version'),
+    openDataFolder: () => ipcRenderer.invoke('app:openDataFolder'),
+    openSetupGuide: () => ipcRenderer.invoke('app:openSetupGuide'),
+  },
+  ui: { onFind: on('ui:find'), onShowUpdate: on('ui:showUpdate') },
+});

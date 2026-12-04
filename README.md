@@ -1,2 +1,48 @@
-# Daybook
-Note taking app that date stamps and timestamps notes automatically
+# Daybook (desktop)
+
+Note taking app that date stamps and timestamps notes automatically.
+
+Notes with a date heading for every day and a time stamp on every line.
+
+- **Enter** adds a line stamped with the current time. **Shift+Enter** adds a line break inside a note.
+- Click a note to edit it; clear it to delete it, or use the × button.
+- **Pop-out windows:** click *Today pad ↗* (or Ctrl+Shift+N) for a small window that always shows today, click *Pop out ↗* on any day, or drag a date heading out of the main window. Pop-outs can be pinned on top, and Daybook reopens them where you left them.
+- **Saving:** notes are saved on your computer in `notes.json` inside the app's data folder (File → Open Notes Folder):
+  - Windows: `%APPDATA%\Daybook`
+  - macOS: `~/Library/Application Support/Daybook`
+  - Linux: `~/.config/Daybook`
+- **Google sync:** sign in with your Google (Gmail) account and notes also sync to a private Daybook folder in your Google Drive (the hidden "app data" folder; Daybook can't see your other files or email). Sign in on another computer to get the same notes. Edits merge line by line, and the newest edit wins.
+
+## One-time Google setup
+
+Google requires every app that signs people in to have its own client ID. You create one for free:
+
+1. Go to <https://console.cloud.google.com/>, create a project (any name).
+2. **APIs & Services → Library**: enable **Google Drive API**.
+3. **APIs & Services → OAuth consent screen**: choose **External**, enter an app name (Daybook) and your email, save. Then click **Publish app**. (In "Testing" mode Google expires sign-ins after 7 days.) Google may show an "unverified app" notice when you sign in; click *Advanced → Go to Daybook*. It's your own app.
+4. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Desktop app**.
+5. In Daybook, click **On this computer** in the top bar and paste the client ID and client secret. Then click **Sign in with Google**.
+
+To ship the key inside the app instead, save Google's downloaded JSON as `src/google-oauth.json` before building.
+
+## Develop and build
+
+```
+npm install
+npm start            # run the app
+npm test             # store and sync tests (Google is mocked)
+npm run dist:win     # Windows installer + zip in dist/
+npm run dist:mac     # run on a Mac
+npm run dist:linux   # AppImage
+```
+
+## Updates
+
+Daybook updates itself. It checks GitHub for a newer release when it starts and every 4 hours,
+downloads it in the background, and shows **Restart to update** in the top bar. If you quit instead,
+the update installs as Daybook closes. You can also use File → Check for Updates.
+
+To ship a new version: bump `version` in package.json, commit, and push a tag that matches it
+(for example `git tag v1.2.0 && git push origin v1.2.0`). The Release workflow builds the
+installer on Windows and publishes it to the repo's Releases page, which is where installed
+copies look for updates. The repo must stay public so the app can download releases without a password.
