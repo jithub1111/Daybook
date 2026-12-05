@@ -1,0 +1,75 @@
+/* Daybook for phones: the desktop look, adjusted for touch and small screens. */
+
+/* Things that only make sense with desktop windows. */
+body.web #newWin, body.web #pad, body.web #zoomTop, body.web .pop-day, body.web .acts .stick,
+body.web #openFolder, body.web .see, body.web .see + .muted, body.web #startOpt { display: none !important; }
+
+/* iPhone home bar and notch. */
+body.web header.top { padding-top: env(safe-area-inset-top); }
+body.web footer.composer .wrap { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+body.web .wrap { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+
+/* Touch: no hover, so holding a note (or tapping its time) shows its buttons. Buttons are bigger to hit. */
+@media (hover: none) {
+  .line { -webkit-touch-callout: none; }
+  .line .text[contenteditable="false"], .line .stamp { -webkit-user-select: none; user-select: none; }
+  .line:hover .acts { visibility: hidden; }
+  .line.show-acts .acts { visibility: visible; }
+  .line.show-acts { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); }
+  .line.editing .acts { visibility: hidden; }
+  .acts { top: -2px; gap: 4px; padding: 3px; }
+  .acts button { min-width: 36px; min-height: 34px; font-size: 17px !important; place-items: center; }
+  .acts button:not(.fold), .line.long .acts .fold { display: inline-grid; }
+  .stamp { cursor: pointer; }
+  .btn { min-height: 36px; }
+  .upd-check { padding: 3px 6px; font-size: 9px; }
+  .hint { display: none; }
+}
+
+/* Phone widths. 16px text stops iPhones from zooming in when you tap a box. */
+@media (max-width: 700px) {
+  body.web { font-size: 16px; }
+  body.web .compose textarea, body.web .search, body.web .dlg input, body.web select, body.web .text { font-size: 16px; }
+  body.web .bar { gap: 6px; padding-block: 8px; }
+  /* One row: name, sync status, then small buttons. Search is a magnifying glass that opens a
+     search box under the row; the columns button is a small picture. */
+  body.web .bar { flex-wrap: wrap; }
+  body.web .brand { font-size: 22px; }
+  body.web .acctbox { flex: 1 1 0; min-width: 0; }
+  body.web .bar > .spacer { display: none; }
+  body.web .searchbtn { display: inline-grid; }
+  body.web .search { display: none; order: 10; flex: 1 1 100%; width: auto; min-width: 0; }
+  body.web.searching .search { display: block; }
+  body.web #cols { display: inline-grid; place-items: center; padding: 6px 8px; }
+  body.web #cols[hidden] { display: none; }
+  body.web #cols .cols-ico { display: inline-grid; }
+  body.web #cols .cols-txt { display: none; }
+  body.web .gear { padding: 6px 8px; }
+  body.web main .wrap { padding-inline: 8px; padding-block: 10px 14px; }
+  body.web .day { border-radius: 10px; }
+  body.web .day-head { padding: 12px 12px 8px; flex-wrap: wrap; row-gap: 2px; }
+  body.web .day-date { font-size: 24px; }
+  body.web .day-tools { margin-left: 0; width: 100%; justify-content: flex-start; }
+  body.web .line, body.web .compose { grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
+  body.web .compose { grid-template-columns: 52px minmax(0, 1fr) auto; padding: 8px 8px 8px 12px; }
+  body.web .line { padding: 6px 12px; }
+  body.web .star-mark { left: 1px; }
+  body.web .clock { font-size: 12px; }
+  body.web footer.composer .wrap { padding-top: 8px; padding-inline: 8px; }
+  body.web .composers { gap: 6px; }
+  body.web .hint { display: none; }
+  body.web dialog.settings { width: calc(100vw - 16px); max-width: none; height: calc(100dvh - 24px); }
+  body.web dialog { width: calc(100vw - 24px); }
+  body.web .dlg { padding: 18px 16px 16px; }
+  body.web .tabs { margin: 0 -16px; padding: 0 8px; overflow-x: auto; }
+  body.web .tabpanel { margin: 0 -16px; padding: 2px 16px; }
+  body.web .names { grid-template-columns: 1fr; }
+  body.web .toast { bottom: calc(150px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); white-space: nowrap; }
+}
+
+/* "Add to Home Screen" banner (only in the browser, before Daybook is installed). */
+.installbar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; padding-top: calc(10px + env(safe-area-inset-top)); background: var(--accent-soft); color: var(--ink); font-size: 14px; line-height: 1.4; border-bottom: 1px solid var(--rule); }
+.installbar span { flex: 1; }
+.installbar .share-ico { display: inline-block; font-weight: 600; color: var(--accent); }
+.installbar .x { font: inherit; font-size: 20px; line-height: 1; background: none; border: 0; color: var(--muted); padding: 4px 8px; cursor: pointer; }
+body.standalone .installbar { display: none; }

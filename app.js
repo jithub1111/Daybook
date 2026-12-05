@@ -1,0 +1,1151 @@
+'use strict';
+(function () {
+  const api = window.daybook;
+  // The phone version (a web app) runs this same code with its own window.daybook.
+  const WEB = api.platform === 'web';
+  const TOUCH = !!(window.matchMedia && matchMedia('(hover: none)').matches);
+  const params = new URLSearchParams(location.search);
+  const VIEW = params.get('view') || 'all'; // all | today | day | note
+  const VIEW_NOTE = params.get('note');
+  const VIEW_DAY = params.get('day');
+  const POPOUT = params.get('popout') === '1';
+  const PREF_KEY = 'daybook.fmt';
+
+  const $ = (id) => document.getElementById(id);
+  const daysEl = $('days'), entry = $('entry');
+  const COLS_KEY = 'daybook.cols';
+  let twoCols = false;
+  try { twoCols = localStorage.getItem(COLS_KEY) === '2'; } catch (_) {}
+  // Columns: add, rename and remove them in Settings → General. The list is kept in the notes file,
+  // so it's the same on every computer and phone. Notes is always first; a note whose column was
+  // removed shows in Notes. Whether they're side by side is per computer.
+  const MAX_COLS = 8;
+  let cols = [{ id: 'notes', name: 'Notes' }, { id: 'trades', name: 'Log' }];
+  const colIdx = (id) => { const i = cols.findIndex((c) => c.id === id); return i < 0 ? 0 : i; };
+  const colAt = (id) => cols[colIdx(id)].id; // where a line shows
+  const nm = (id) => cols[colIdx(id)].name;
+  // Each column after the first gets its own color (the second keeps Log's green).
+  const COL_COLORS = [null, 'var(--trade)', '#7048e8', '#e8590c', '#d63384', '#0f8b8d', '#c99a06', '#2b55c9'];
+  function tint(e, id) {
+    const c = COL_COLORS[colIdx(id)];
+    if (!c) return e;
+    e.style.setProperty('--colc', c);
+    e.style.setProperty('--colc-soft', colIdx(id) === 1 ? 'var(--trade-soft)' : 'color-mix(in srgb, ' + c + ' 16%, var(--sheet))');
+    e.classList.add('tinted');
+    return e;
+  }
+  async function setColumns(list, msg) {
+    await api.notes.setColumns(list.map(({ id, name }) => ({ id, name })));
+    if (msg) toast(msg);
+  }
+  function rename(id, v) {
+    const name = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (!name || name === nm(id)) { paintNames(); return; }
+    setColumns(cols.map((c) => (c.id === id ? { ...c, name } : c)), 'Column renamed');
+  }
+
+  let lines = [];
+  let today = null;
+  let use24 = true;
+  let query = '';
+  let freshId = null;
+  let syncStatus = null;
+
+  try { use24 = localStorage.getItem(PREF_KEY) !== '12'; } catch (_) {}
+  if (POPOUT) document.body.classList.add('popout');
+  if (VIEW === 'day' || VIEW === 'note' || VIEW === 'starred') $('composer').hidden = true;
+  // Starred notes: its own window on the desktop; on a phone the main screen switches to it.
+  let starredOnly = VIEW === 'starred';
+  if (VIEW === 'note') document.body.classList.add('sticky');
+
+  // ---------- formatting ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const keyOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  function fmtTime(iso) {
+    const d = new Date(iso);
+    if (use24) return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return (d.getHours() % 12 || 12) + ':' + pad(d.getMinutes()) + (d.getHours() < 12 ? ' am' : ' pm');
+  }
+  const fmtDate = (k) => parseKey(k).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const fmtShort = (k) => parseKey(k).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const fmtWeekday = (k) => parseKey(k).toLocaleDateString(undefined, { weekday: 'long' });
+  function relLabel(k) {
+    if (k === today) return 'Today';
+    const y = parseKey(today); y.setDate(y.getDate() - 1);
+    return k === keyOf(y) ? 'Yesterday' : '';
+  }
+  // A short message at the bottom. With an action it gets a button and stays up longer.
+  function toast(msg, action) {
+    const t = $('toast'); t.textContent = msg;
+    t.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = el('button', 'toast-btn', action.label); b.type = 'button';
+      b.addEventListener('click', () => { t.classList.remove('show'); action.run(); });
+      t.append(b);
+    }
+    t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), action ? 8000 : 1800);
+  }
+  // Delete a note, with an Undo delete button in case it was an accident.
+  async function deleteNote(l) {
+    const text = l.text;
+    await api.notes.remove(l.id);
+    toast('Note deleted', { label: 'Undo delete', run: async () => { if (await api.notes.restore(l.id, text)) toast('Note restored'); } });
+  }
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  // ---------- window title ----------
+  function setTitle() {
+    if (VIEW === 'today') document.title = 'Today · ' + fmtShort(today) + ' — Daybook';
+    else if (VIEW === 'day') document.title = fmtDate(VIEW_DAY) + ' — Daybook';
+    else if (starredOnly) document.title = 'Starred notes — Daybook';
+    else if (VIEW === 'note') { const l = lines.find((x) => x.id === VIEW_NOTE); document.title = (l ? l.text.split('\n')[0].slice(0, 40) : 'Note') + ' — Daybook'; }
+    else document.title = 'Daybook';
+    if (POPOUT) $('brand').innerHTML = VIEW === 'today' ? 'Today <em>pad</em>' : VIEW === 'starred' ? 'Starred <em>notes</em>' : 'Day<em>book</em>';
+  }
+
+  // ---------- render ----------
+  function highlight(node, text) {
+    node.textContent = '';
+    if (!query) { node.textContent = text; return; }
+    const lower = text.toLowerCase(), q = query.toLowerCase();
+    let i = 0, j;
+    while ((j = lower.indexOf(q, i)) !== -1) {
+      node.append(text.slice(i, j));
+      node.append(el('mark', null, text.slice(j, j + q.length)));
+      i = j + q.length;
+    }
+    node.append(text.slice(i));
+  }
+
+  // Drag something out of the window and let go outside it: call fn with the screen point.
+  function tearOff(handle, label, fn) {
+    if (WEB) return; // no separate windows on a phone
+    handle.draggable = true;
+    handle.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', label); e.dataTransfer.effectAllowed = 'move'; });
+    handle.addEventListener('dragend', (e) => {
+      const outside = e.screenX < window.screenX || e.screenX > window.screenX + window.outerWidth || e.screenY < window.screenY || e.screenY > window.screenY + window.outerHeight;
+      if (outside && e.dataTransfer.dropEffect === 'none') fn({ x: e.screenX, y: e.screenY });
+    });
+  }
+
+  // A note's text, edited in place. Enter saves, Escape cancels, clearing it deletes the note.
+  function editableText(l, cls) {
+    const tx = el('div', cls);
+    highlight(tx, l.text);
+    tx.contentEditable = 'plaintext-only';
+    tx.spellcheck = true;
+    tx.setAttribute('role', 'textbox');
+    tx.setAttribute('aria-label', 'Note at ' + fmtTime(l.t));
+    tx.addEventListener('focus', () => { if (query) tx.textContent = l.text; });
+    tx.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tx.blur(); }
+      if (e.key === 'Escape') { tx.textContent = l.text; tx.blur(); }
+    });
+    // On a phone a note becomes editable when you tap it, so holding it can show its buttons instead.
+    if (TOUCH) {
+      tx.contentEditable = 'false';
+      tx.addEventListener('click', (e) => {
+        if (tx.isContentEditable) return;
+        tx.contentEditable = 'plaintext-only';
+        tx.focus();
+        const r = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+        if (r && tx.contains(r.startContainer)) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+      });
+    }
+    tx.addEventListener('blur', async () => {
+      if (TOUCH) tx.contentEditable = 'false';
+      const v = tx.innerText.replace(/\n+$/, '');
+      if (v === l.text) { highlight(tx, l.text); return; }
+      if (!v.trim()) { await deleteNote(l); return; }
+      await api.notes.edit(l.id, v); toast('Note updated');
+    });
+    return tx;
+  }
+  const stickOut = (l, at) => api.windows.popout({ view: 'note', note: l.id }, at);
+
+  function dayBlock(k, dayLines) {
+    const sec = el('section', 'day');
+    sec.dataset.day = k;
+    const head = el('div', 'day-head');
+    head.append(el('h2', 'day-date', fmtDate(k)), el('span', 'day-weekday', fmtWeekday(k)));
+    const rel = relLabel(k);
+    if (rel) head.append(el('span', 'day-tag', rel));
+    const tools = el('div', 'day-tools');
+    const counts = cols.map((c) => [c.name, dayLines.filter((l) => colAt(l.col) === c.id).length]).filter(([, n]) => n);
+    const nAll = dayLines.length;
+    tools.append(el('span', 'day-count', counts.length > 1 ? counts.map(([n, k]) => n + ' ' + k).join(' · ') : nAll + (nAll === 1 ? ' line' : ' lines')));
+    const cp = el('button', 'linkbtn', 'Copy'); cp.type = 'button'; cp.title = 'Copy this day as text';
+    cp.addEventListener('click', () => copyDay(k));
+    tools.append(cp);
+    // Every pop-out is a new window, so the same day can be open in several places at once.
+    const pop = el('button', 'linkbtn pop-day', 'Pop out ↗'); pop.type = 'button'; pop.title = 'Open this day in another window';
+    pop.addEventListener('click', () => popOut(k));
+    tools.append(pop);
+    tearOff(head, fmtDate(k), (at) => popOut(k, at));
+    head.append(tools);
+    sec.append(head);
+
+    if (sideBySide()) {
+      const box = el('div', 'cols');
+      for (const { id: col } of cols) {
+        const items = dayLines.filter((l) => colAt(l.col) === col);
+        const c = tint(el('div', 'col'), col);
+        c.dataset.col = col;
+        const h = el('div', 'col-head');
+        h.append(colTitle(col), el('span', 'n', String(items.length)));
+        const none = 'Nothing in ' + nm(col) + ' yet';
+        c.append(h);
+        if (items.length) { const ol = el('ol', 'lines'); items.forEach((l) => ol.append(lineItem(l, false))); c.append(ol); }
+        else c.append(el('div', 'col-empty', none));
+        box.append(c);
+      }
+      sec.append(box);
+    } else {
+      const ol = el('ol', 'lines');
+      dayLines.forEach((l) => ol.append(lineItem(l, true)));
+      sec.append(ol);
+    }
+    return sec;
+  }
+
+  // Click a column title to rename it. Enter saves, Escape cancels, empty goes back to the default.
+  function colTitle(col) {
+    const t = el('span', 'col-title', nm(col));
+    t.tabIndex = 0;
+    t.title = 'Click to rename this column';
+    t.setAttribute('role', 'button');
+    const start = () => {
+      if (t.isContentEditable) return;
+      t.contentEditable = 'plaintext-only';
+      t.focus();
+      const r = document.createRange(); r.selectNodeContents(t); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    };
+    t.addEventListener('click', start);
+    t.addEventListener('keydown', (e) => {
+      if (!t.isContentEditable) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); start(); } return; }
+      if (e.key === 'Enter') { e.preventDefault(); t.blur(); }
+      if (e.key === 'Escape') { t.textContent = nm(col); t.blur(); }
+    });
+    t.addEventListener('blur', () => {
+      if (!t.isContentEditable) return;
+      t.contentEditable = 'false';
+      if (t.textContent.trim() !== nm(col)) { rename(col, t.textContent); toast('Column renamed'); }
+      else t.textContent = nm(col);
+    });
+    return t;
+  }
+
+  function lineItem(l, tagTrades) {
+    const li = el('li', 'line' + (l.id === freshId ? ' fresh' : '') + (l.collapsed && !query ? ' collapsed' : '') + (l.starred ? ' starred' : ''));
+    li.dataset.id = l.id;
+    // A yellow star right before the time marks an important note.
+    if (l.starred) { const m = el('span', 'star-mark', '★'); m.title = 'Starred'; m.setAttribute('aria-label', 'Starred'); li.append(m); }
+    const st = el('time', 'stamp', fmtTime(l.t)); st.dateTime = l.t;
+    st.title = new Date(l.t).toLocaleString() + ' · drag out of the window to make a sticky note';
+    tearOff(st, l.text, (at) => stickOut(l, at));
+    const tx = editableText(l, 'text');
+    const body = el('div', 'text-wrap');
+    if (tagTrades && colIdx(l.col) > 0) body.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
+    body.append(tx);
+    // Collapsed lines show two lines and a small arrow at the end that opens the rest.
+    const more = el('button', 'more', '▾'); more.type = 'button';
+    more.title = 'Show the whole line';
+    more.setAttribute('aria-label', 'Show the whole line at ' + fmtTime(l.t));
+    more.addEventListener('click', () => api.notes.collapse(l.id, false));
+    body.append(more);
+    tx.addEventListener('focus', () => li.classList.add('editing'));
+    tx.addEventListener('blur', () => li.classList.remove('editing'));
+    // Move to another column: straight across when there are two, a short list when there are more.
+    const others = cols.filter((c) => c.id !== colAt(l.col));
+    const mv = el('button', 'move', '⇄'); mv.type = 'button';
+    mv.title = others.length === 1 ? 'Move to ' + others[0].name + ' (keeps its time)' : 'Move to another column (keeps its time)';
+    mv.setAttribute('aria-label', mv.title);
+    mv.hidden = !others.length;
+    const moveTo = async (c) => { await api.notes.move(l.id, c.id); toast('Moved to ' + c.name); };
+    mv.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (others.length === 1) return moveTo(others[0]);
+      colMenu(mv, others, moveTo);
+    });
+    const stick = el('button', 'stick', '↗'); stick.type = 'button';
+    stick.title = 'Pop out as a sticky note';
+    stick.setAttribute('aria-label', 'Pop out the note at ' + fmtTime(l.t) + ' as a sticky note');
+    stick.addEventListener('click', () => stickOut(l));
+    const del = el('button', 'del', '×'); del.type = 'button';
+    del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
+    del.addEventListener('click', () => deleteNote(l));
+    const fold = el('button', 'fold', l.collapsed ? '▾' : '▴'); fold.type = 'button';
+    fold.title = l.collapsed ? 'Show the whole line' : 'Shorten to two lines';
+    fold.setAttribute('aria-label', fold.title + ' (' + fmtTime(l.t) + ')');
+    fold.addEventListener('click', () => api.notes.collapse(l.id, !l.collapsed));
+    const star = el('button', 'star', '★'); star.type = 'button';
+    star.title = l.starred ? 'Remove the star' : 'Star this note so it stands out';
+    star.setAttribute('aria-label', (l.starred ? 'Remove the star from' : 'Star') + ' the note at ' + fmtTime(l.t));
+    star.setAttribute('aria-pressed', String(!!l.starred));
+    star.addEventListener('click', async () => { await api.notes.star(l.id, !l.starred); toast(l.starred ? 'Star removed' : 'Starred'); });
+    const acts = el('span', 'acts'); acts.append(star, fold, mv, stick, del);
+    // Touch screens have no hover: hold a note (or tap its time) to show its buttons.
+    if (TOUCH) {
+      st.addEventListener('click', () => showActs(li, !li.classList.contains('show-acts')));
+      let holdT = null, sx = 0, sy = 0;
+      const cancel = () => clearTimeout(holdT);
+      li.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' || e.target.closest('.acts') || e.target.isContentEditable) return;
+        sx = e.clientX; sy = e.clientY; cancel();
+        holdT = setTimeout(() => {
+          holdUntil = Infinity; // the tap that ends the hold mustn't press a button or start editing
+          showActs(li, true);
+          try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+        }, 450);
+      });
+      li.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) cancel(); });
+      li.addEventListener('pointerup', cancel);
+      li.addEventListener('pointercancel', cancel);
+      li.addEventListener('contextmenu', (e) => { if (!e.target.isContentEditable) e.preventDefault(); });
+    }
+    li.append(st, body, acts);
+    return li;
+  }
+
+  function showActs(li, on) {
+    daysEl.querySelectorAll('.line.show-acts').forEach((x) => x.classList.remove('show-acts'));
+    li.classList.toggle('show-acts', on);
+  }
+  // Lifting the finger after a hold: swallow the click it makes.
+  let holdUntil = 0;
+  if (TOUCH) {
+    const release = () => { if (holdUntil === Infinity) holdUntil = Date.now() + 500; };
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+    document.addEventListener('click', (e) => { if (Date.now() < holdUntil) { e.preventDefault(); e.stopPropagation(); holdUntil = 0; } }, true);
+  }
+  // Tapping anywhere else hides a note's buttons again.
+  if (TOUCH) document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest || e.target.closest('.line.show-acts') || e.target.closest('.colmenu')) return;
+    daysEl.querySelectorAll('.line.show-acts').forEach((x) => x.classList.remove('show-acts'));
+  }, true);
+
+  function emptyState(title, text) {
+    const e = el('div', 'empty');
+    e.append(el('h2', null, title), el('p', null, text));
+    return e;
+  }
+
+  function render() {
+    // Don't redraw under someone who is editing a note.
+    const active = document.activeElement;
+    if (active && active.classList && active.classList.contains('text')) { render.pending = true; return; }
+    render.pending = false;
+
+    const scroller = document.scrollingElement;
+    const atBottom = scroller.scrollTop + window.innerHeight >= scroller.scrollHeight - 80;
+    daysEl.textContent = '';
+
+    const byDay = new Map();
+    for (const l of lines) { if (!byDay.has(l.day)) byDay.set(l.day, []); byDay.get(l.day).push(l); }
+    const match = (l) => !query || l.text.toLowerCase().includes(query.toLowerCase());
+
+    if (VIEW === 'note') {
+      const l = lines.find((x) => x.id === VIEW_NOTE);
+      if (!l) {
+        const e = emptyState('Note deleted', 'This note isn’t in Daybook any more.');
+        const c = el('button', 'btn', 'Close'); c.type = 'button'; c.addEventListener('click', () => api.windows.close());
+        e.append(c); daysEl.append(e);
+      } else {
+        const card = el('article', 'sticky-card');
+        const meta = el('div', 'sticky-meta');
+        const tm = el('time', 'stamp', fmtTime(l.t)); tm.dateTime = l.t;
+        if (l.starred) meta.append(el('span', 'star-inline', '★'));
+        meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
+        if (colIdx(l.col) > 0) meta.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
+        card.append(editableText(l, 'text sticky-text'), meta);
+        daysEl.append(card);
+      }
+      setTitle();
+    } else if (VIEW === 'today' || VIEW === 'day') {
+      const k = VIEW === 'today' ? today : VIEW_DAY;
+      const dl = (byDay.get(k) || []).filter(match);
+      if (dl.length) daysEl.append(dayBlock(k, dl));
+      else if (query) daysEl.append(emptyState('No matches', 'Nothing on this day matches “' + query + '”.'));
+      else if (VIEW === 'today') daysEl.append(emptyState(fmtDate(k), 'Nothing yet today. Type below and press Enter.'));
+      else daysEl.append(emptyState(fmtDate(k), 'This day has no notes left.'));
+    } else {
+      const keys = [...byDay.keys()].sort();
+      if (starredOnly) {
+        let shown = 0;
+        for (const k of keys) {
+          const dl = byDay.get(k).filter((l) => l.starred && match(l));
+          if (!dl.length) continue;
+          shown++;
+          daysEl.append(dayBlock(k, dl));
+        }
+        if (!shown) daysEl.append(query ? emptyState('No matches', 'No starred notes match “' + query + '”.') : emptyState('No starred notes yet', (TOUCH ? 'Hold a note' : 'Hover a note') + ' and click the yellow ★ to star it. Starred notes show up here.'));
+      } else if (!keys.length) {
+        daysEl.append(emptyState('Start today’s page', 'Type a note below and press Enter. Today’s date goes at the top of the page and every line gets the time you wrote it.'));
+      } else {
+        let shown = 0;
+        for (const k of keys) {
+          const dl = byDay.get(k).filter(match);
+          if (!dl.length) continue;
+          shown++;
+          daysEl.append(dayBlock(k, dl));
+        }
+        if (!shown) daysEl.append(emptyState('No matches', 'No notes match “' + query + '”.'));
+      }
+    }
+    markLong();
+    if ((atBottom || freshId) && !query) scroller.scrollTop = scroller.scrollHeight;
+    freshId = null;
+  }
+  document.addEventListener('focusout', () => { setTimeout(() => { if (render.pending) render(); }, 0); });
+
+  // Only lines taller than two lines get the shorten button.
+  function markLong() {
+    for (const li of daysEl.querySelectorAll('.line')) {
+      const tx = li.querySelector('.text');
+      const lh = parseFloat(getComputedStyle(tx).lineHeight) || 22;
+      li.classList.toggle('long', li.classList.contains('collapsed') || tx.scrollHeight > lh * 2.4);
+    }
+  }
+  let resizeT = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(markLong, 150); });
+
+  async function refresh() {
+    const [ls, cs] = await Promise.all([api.notes.list(), api.notes.columns()]);
+    lines = ls;
+    if (JSON.stringify(cs) !== JSON.stringify(cols)) { cols = cs; paintCols(); paintNames(); paintComposers(); }
+    render();
+  }
+
+  // ---------- actions ----------
+  function popOut(k, at) {
+    api.windows.popout(k === today ? { view: 'today' } : { view: 'day', day: k }, at);
+  }
+  function copyDay(k) {
+    const dl = lines.filter((l) => l.day === k);
+    const st = (l) => (l.starred ? '★ ' : '');
+    const fmtLines = (ls) => ls.map((l) => st(l) + fmtTime(l.t) + '  ' + l.text).join('\n');
+    const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + (sideBySide()
+      ? cols.map((c) => { const ls = dl.filter((l) => colAt(l.col) === c.id); return ls.length ? '\n' + c.name + '\n' + fmtLines(ls) : ''; }).join('')
+      : dl.map((l) => st(l) + fmtTime(l.t) + '  ' + (colIdx(l.col) > 0 ? '[' + nm(l.col) + '] ' : '') + l.text).join('\n'));
+    navigator.clipboard.writeText(text).then(() => toast('Copied ' + fmtShort(k)), () => toast('Could not copy'));
+  }
+
+  // ---------- account / sync ----------
+  const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+
+  function chipText(s) {
+    if (!s.signedIn) return s.state === 'signing-in' ? 'Signing in…' : 'On this computer';
+    if (s.state === 'syncing') return 'Syncing…';
+    if (s.state === 'error') return 'Not synced: ' + (s.message || 'try again');
+    return 'Synced · ' + (s.email || 'Google Drive');
+  }
+  function paintChip() {
+    if (!syncStatus) return;
+    $('account').dataset.state = syncStatus.signedIn ? syncStatus.state : (syncStatus.state === 'signing-in' ? 'signing-in' : 'signed-out');
+    $('accountText').textContent = chipText(syncStatus);
+    if ($('settingsDialog').open) paintDialog();
+  }
+  function btn(label, cls, onClick, html) {
+    const b = el('button', 'btn' + (cls ? ' ' + cls : '')); b.type = 'button';
+    if (html) b.innerHTML = html; else b.textContent = label;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  function showErr(msg) { const e = $('accErr'); e.textContent = msg || ''; e.hidden = !msg; }
+  function paintDialog() {
+    const s = syncStatus, body = $('accBody'), actions = $('accActions');
+    body.textContent = ''; actions.textContent = '';
+
+    if (s.signedIn) {
+      body.append(el('p', null, 'Your notes are saved on this computer and synced to your Google account. Sign in with the same account on another computer to see them there too.'));
+      const dl = el('dl', 'where');
+      dl.append(el('dt', null, 'Account'), el('dd', null, s.email || 'Google account'));
+      dl.append(el('dt', null, 'Last synced'), el('dd', null, s.lastSync ? new Date(s.lastSync).toLocaleString() : (s.state === 'syncing' ? 'Syncing now…' : 'Not yet')));
+      dl.append(el('dt', null, 'Stored in'), el('dd', null, 'A private Daybook folder in your Google Drive that other apps can’t see'));
+      body.append(dl);
+      showErr(s.state === 'error' ? s.message : '');
+      actions.append(
+        btn('Sign out', '', async () => { await api.sync.signOut(); toast('Signed out'); }),
+        btn('Sync now', 'primary', async () => { const r = await api.sync.now(); if (!r.ok) showErr(r.message); else toast('Synced'); }),
+      );
+      return;
+    }
+
+    if (!s.configured && WEB) {
+      body.append(el('p', null, 'Your notes are saved on this phone. To also sync them with your computers, Daybook needs its Google sign-in key for phones (a Web client ID). You only do this once.'));
+      const idL = el('label', null, 'Web client ID'); const id = el('input'); id.id = 'clientId'; id.placeholder = '1234-abc.apps.googleusercontent.com'; idL.append(id);
+      body.append(idL);
+      showErr('');
+      actions.append(btn('Save', 'primary', async () => {
+        const r = await api.sync.configure(id.value, '');
+        if (!r.ok) { showErr(r.message); return; }
+        syncStatus = await api.sync.status(); paintDialog(); paintChip();
+      }));
+      return;
+    }
+    if (!s.configured) {
+      body.append(el('p', null, 'Your notes are saved on this computer. To also sync them to your Google account, Daybook needs a Google sign-in key. You only do this once.'));
+      const steps = el('ol');
+      ['In Google Cloud Console, create a project and turn on the Google Drive API.',
+       'Under OAuth consent screen, choose External, fill in the app name, then click Publish app (otherwise Google signs you out every 7 days).',
+       'Under Credentials, create an OAuth client ID of type Desktop app.',
+       'Paste its client ID and client secret here.'].forEach((t) => steps.append(el('li', null, t)));
+      body.append(steps);
+      const idL = el('label', null, 'Client ID'); const id = el('input'); id.id = 'clientId'; id.placeholder = '1234-abc.apps.googleusercontent.com'; idL.append(id);
+      const secL = el('label', null, 'Client secret'); const sec = el('input'); sec.id = 'clientSecret'; sec.placeholder = 'GOCSPX-…'; secL.append(sec);
+      body.append(idL, secL);
+      showErr('');
+      actions.append(
+        btn('Open Google Cloud Console', '', () => api.app.openSetupGuide()),
+        btn('Save', 'primary', async () => {
+          const r = await api.sync.configure(id.value, sec.value);
+          if (!r.ok) { showErr(r.message); return; }
+          syncStatus = await api.sync.status(); paintDialog(); paintChip();
+        }),
+      );
+      return;
+    }
+
+    body.append(el('p', null, 'Your notes are saved on this computer. Sign in with Google to back them up to your Google Drive and see them on your other computers.'));
+    body.append(el('p', 'muted', 'Daybook only asks for its own private folder in your Drive. It can’t see your other files or your email.'));
+    if (s.state === 'signing-in') body.append(el('p', 'muted', 'A Google sign-in page is open in your browser. Finish there and come back.'));
+    showErr(s.state !== 'signing-in' ? s.message && /sign/i.test(s.message) && !/Signed out/.test(s.message) ? s.message : '' : '');
+    actions.append(
+      btn('', 'primary gbtn', async () => {
+        showErr('');
+        const r = await api.sync.signIn();
+        if (!r.ok) showErr(r.message); else { toast('Signed in'); }
+      }, G_ICON + '<span>' + (s.state === 'signing-in' ? 'Open sign-in page again' : 'Sign in with Google') + '</span>'),
+    );
+  }
+  $('account').addEventListener('click', () => openSettings('sync'));
+  // Clicking the dark area outside any box closes it (a press that started inside the box doesn't count,
+  // so dragging a slider past the edge won't close it).
+  for (const d of document.querySelectorAll('dialog')) {
+    let downOutside = false;
+    const outside = (e) => {
+      if (e.target !== d) return false;
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    d.addEventListener('mousedown', (e) => { downOutside = outside(e); });
+    d.addEventListener('click', (e) => { if (downOutside && outside(e)) d.close(); downOutside = false; });
+  }
+
+  // ---------- updates ----------
+  let upd = null, version = '';
+  function updText(s) {
+    if (!s.enabled) return 'Updates work in the installed app';
+    switch (s.state) {
+      case 'checking': return 'Checking for updates…';
+      case 'available': return 'Version ' + s.version + ' is available';
+      case 'downloading': return 'Downloading version ' + s.version + '… ' + (s.percent || 0) + '%';
+      case 'ready': return 'Version ' + s.version + ' is downloaded';
+      case 'current': return 'You have the latest version';
+      case 'error': return s.message;
+      default: return '';
+    }
+  }
+  const OFFERED = ['available', 'downloading', 'ready'];
+  function paintUpdate() {
+    if (!upd) return;
+    // One tiny tag under the sync status: a white "Check for updates" that checks when clicked,
+    // which turns into a red badge while a new version is waiting: Update, the download %, then Restart.
+    const m = $('checkMini');
+    const offered = OFFERED.includes(upd.state);
+    m.hidden = !upd.enabled;
+    m.dataset.state = upd.state;
+    m.classList.toggle('red', offered);
+    if (upd.state === 'available') { m.textContent = 'Update'; m.title = 'Daybook ' + upd.version + ' is available. Click to download it.'; }
+    else if (upd.state === 'downloading') { m.textContent = '↓ ' + (upd.percent || 0) + '%'; m.title = 'Downloading Daybook ' + upd.version + '…'; }
+    else if (upd.state === 'ready') { m.textContent = WEB ? 'Update' : 'Restart'; m.title = WEB ? 'A new version of Daybook is ready. Tap to update.' : 'Daybook ' + upd.version + ' is downloaded. Click to restart and install it.'; }
+    else {
+      m.textContent = manualCheck ? 'Checking…' : checkNote || 'Check for updates';
+      m.title = upd.state === 'error' && checkNote ? upd.message : 'Check for a new version of Daybook';
+    }
+    const t = updText(upd);
+    $('verText').textContent = 'Daybook ' + version + (t ? ' · ' + t : '');
+    const c = $('checkUpd');
+    c.hidden = !upd.enabled || upd.state === 'downloading' || upd.state === 'checking';
+    c.textContent = upd.state === 'available' ? 'Download update' : upd.state === 'ready' ? (WEB ? 'Update now' : 'Restart and install') : 'Check for updates';
+    if ($('updDialog').open) paintUpdDialog();
+  }
+  // One dialog, three steps: download? → downloading… → restart and install?
+  let askRestart = false; // this window started the download, so it asks to restart when it is done
+  function paintUpdDialog() {
+    const s = upd || {};
+    const go = $('updGo'), later = $('updLater');
+    $('updBar').hidden = s.state !== 'downloading';
+    $('updErr').hidden = !s.message; $('updErr').textContent = s.message || '';
+    go.hidden = false; go.disabled = false;
+    if (s.state === 'available') {
+      $('updTitle').textContent = 'Update available';
+      $('updText').textContent = 'Daybook ' + s.version + ' is available (you have ' + version + '). Do you want to download it?';
+      $('updNote').textContent = 'It downloads in the background, so you can keep writing. Daybook asks before it restarts.';
+      go.textContent = s.message ? 'Try again' : 'Download'; later.textContent = 'Not now';
+    } else if (s.state === 'downloading') {
+      $('updTitle').textContent = 'Downloading update';
+      $('updText').textContent = 'Downloading Daybook ' + s.version + '… ' + (s.percent || 0) + '%';
+      $('updFill').style.width = (s.percent || 0) + '%';
+      $('updNote').textContent = 'You can close this and keep writing. Daybook will ask you to restart when the download is done.';
+      go.hidden = true; later.textContent = 'Hide';
+    } else if (s.state === 'ready' && WEB) {
+      $('updTitle').textContent = 'Update Daybook?';
+      $('updText').textContent = 'A new version of Daybook is ready' + (s.version && s.version !== 'new' ? ' (' + s.version + ')' : '') + '. Update now?';
+      $('updNote').textContent = 'Your notes are saved. Daybook reloads in a second.';
+      go.textContent = 'Update now'; later.textContent = 'Later';
+    } else if (s.state === 'ready') {
+      $('updTitle').textContent = 'Restart to install?';
+      $('updText').textContent = 'Daybook ' + s.version + ' is downloaded. Do you want to restart Daybook and install it now?';
+      $('updNote').textContent = 'Your notes are saved. Daybook closes for a few seconds and reopens your windows where they were.';
+      go.textContent = 'Restart and install'; later.textContent = 'Later';
+    } else {
+      $('updDialog').close();
+    }
+  }
+  function openUpdDialog() {
+    if (!upd || !OFFERED.includes(upd.state)) return;
+    if ($('settingsDialog').open) $('settingsDialog').close();
+    paintUpdDialog();
+    if (!$('updDialog').open) $('updDialog').showModal();
+    if (!$('updGo').hidden) $('updGo').focus();
+  }
+  // Clicking "Check for updates" checks now and says "Up to date" for a moment, or the red Update badge appears.
+  let manualCheck = false, checkNote = '', noteT = null;
+  function showNote(text) {
+    checkNote = text; clearTimeout(noteT);
+    noteT = setTimeout(() => { checkNote = ''; paintUpdate(); }, 4000);
+  }
+  function finishManual(s) {
+    if (!manualCheck || s.state === 'checking') return;
+    manualCheck = false;
+    if (s.state === 'current') showNote('Up to date');
+    else if (s.state === 'error') showNote('Couldn’t check');
+    // A new version: the text turns into the red Update badge, same as when Daybook finds it by itself.
+  }
+  $('checkMini').addEventListener('click', async () => {
+    if (upd && OFFERED.includes(upd.state)) { openUpdDialog(); return; }
+    if (manualCheck) return;
+    manualCheck = true; checkNote = ''; paintUpdate();
+    const s = await api.updates.check();
+    upd = s; finishManual(s); paintUpdate();
+  });
+  $('updGo').addEventListener('click', async () => {
+    if (!upd) return;
+    if (upd.state === 'available') {
+      askRestart = true;
+      upd = await api.updates.download(); paintUpdate();
+    } else if (upd.state === 'ready') {
+      $('updGo').disabled = true; $('updGo').textContent = WEB ? 'Updating…' : 'Restarting…';
+      api.updates.install();
+    }
+  });
+  function onUpdate(s) {
+    const was = upd && upd.state;
+    upd = s; finishManual(s); paintUpdate();
+    // The download this window asked for is done: ask to restart and install.
+    if (s.state === 'ready' && was !== 'ready' && askRestart) { askRestart = false; openUpdDialog(); }
+    if (s.state === 'available' && s.message) askRestart = false;
+  }
+  $('checkUpd').addEventListener('click', async () => {
+    if (upd && OFFERED.includes(upd.state)) { openUpdDialog(); return; }
+    upd = await api.updates.check(); paintUpdate();
+  });
+  function paintSettings(s) {
+    $('startOpt').hidden = !s.canStartAtLogin;
+    $('startAtLogin').checked = !!s.startAtLogin;
+  }
+  $('startAtLogin').addEventListener('change', async (e) => {
+    const on = await api.app.setStartAtLogin(e.target.checked);
+    toast(on ? 'Daybook will start with your computer' : 'Daybook won’t start with your computer');
+  });
+  api.app.onSettings(paintSettings);
+  api.ui.onShowUpdate(() => openSettings('about'));
+
+  // ---------- colors ----------
+  // App colors: a background and a text color for every window (saved per computer).
+  // The other colors (cards, lines, faint text) are mixed from those two so everything stays readable.
+  const THEME_KEY = 'daybook.theme';
+  const APP_PRESETS = [
+    { name: 'Default', bg: null, fg: null },
+    { name: 'Paper', bg: '#f7f3ea', fg: '#2b2620' },
+    { name: 'Mint', bg: '#e9f4ee', fg: '#14281f' },
+    { name: 'Slate', bg: '#1e2530', fg: '#d9e0ea' },
+    { name: 'Night', bg: '#0e1013', fg: '#e8e8e8' },
+    { name: 'Navy', bg: '#0f1b2d', fg: '#e3ecf7' },
+    { name: 'Black', bg: '#000000', fg: '#f2f2f2', sheet: '#000000' }, // cards black too
+  ];
+  const ACCENTS = [
+    { name: 'Blue (default)', c: null }, { name: 'Teal', c: '#0f8b8d' }, { name: 'Green', c: '#2e8540' }, { name: 'Purple', c: '#7048e8' },
+    { name: 'Pink', c: '#d63384' }, { name: 'Red', c: '#d93025' }, { name: 'Orange', c: '#e8590c' }, { name: 'Gold', c: '#c99a06' },
+  ];
+  const STICKY_PRESETS = [
+    { name: 'Yellow', bg: '#fff4b8', fg: '#2b2614' },
+    { name: 'Pink', bg: '#ffd6e5', fg: '#3a1626' },
+    { name: 'Blue', bg: '#d6ecff', fg: '#10283d' },
+    { name: 'Green', bg: '#d9f5d6', fg: '#173315' },
+    { name: 'Purple', bg: '#e8dcff', fg: '#2a1b45' },
+    { name: 'Orange', bg: '#ffe0c2', fg: '#3d2210' },
+    { name: 'Graphite', bg: '#2b2f36', fg: '#eef0f3' },
+  ];
+  const isDark = (hex) => {
+    const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+  };
+  // Fonts: three come with Daybook, the rest are standard on Windows (others fall back to the default).
+  const FONTS = ['IBM Plex Sans', 'Segoe UI', 'Calibri', 'Arial', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Cambria', 'Times New Roman', 'Instrument Serif', 'Consolas', 'IBM Plex Mono', 'Segoe Print', 'Comic Sans MS'];
+  const fontStack = (f) => (f ? '"' + f + '", "IBM Plex Sans", system-ui, sans-serif' : '');
+  function fillFonts(sel, current) {
+    sel.textContent = '';
+    for (const f of FONTS) {
+      const o = el('option', null, f === 'IBM Plex Sans' ? 'IBM Plex Sans (default)' : f);
+      o.value = f; o.style.fontFamily = fontStack(f); sel.append(o);
+    }
+    sel.value = current || 'IBM Plex Sans';
+  }
+  let theme = { bg: null, fg: null, sheet: null };
+  function loadTheme() { try { theme = { bg: null, fg: null, ...JSON.parse(localStorage.getItem(THEME_KEY) || '{}') }; } catch (_) { theme = { bg: null, fg: null }; } }
+  function applyTheme() {
+    const r = document.documentElement.style;
+    const props = ['--bg', '--sheet', '--ink', '--muted', '--rule', '--accent-soft', '--trade-soft', 'color-scheme'];
+    if (theme.font && theme.font !== 'IBM Plex Sans') r.setProperty('--body', fontStack(theme.font)); else r.removeProperty('--body');
+    if (!theme.bg || !theme.fg) {
+      props.forEach((p) => r.removeProperty(p));
+      if (theme.sheet) r.setProperty('--sheet', theme.sheet);
+      applyAccent(r);
+      return;
+    }
+    r.setProperty('--bg', theme.bg);
+    r.setProperty('--ink', theme.fg);
+    if (isDark(theme.bg)) r.setProperty('--sheet', 'color-mix(in srgb, ' + theme.bg + ' 92%, #ffffff)');
+    else r.setProperty('--sheet', 'color-mix(in srgb, ' + theme.bg + ' 40%, #ffffff)');
+    r.setProperty('--muted', 'color-mix(in srgb, ' + theme.fg + ' 62%, ' + theme.bg + ')');
+    r.setProperty('--rule', 'color-mix(in srgb, ' + theme.fg + ' 16%, ' + theme.bg + ')');
+    r.setProperty('--accent-soft', 'color-mix(in srgb, var(--accent) 18%, ' + theme.bg + ')');
+    r.setProperty('--trade-soft', 'color-mix(in srgb, var(--trade) 18%, ' + theme.bg + ')');
+    r.setProperty('color-scheme', isDark(theme.bg) ? 'dark' : 'light');
+    // Text background: the cards the notes sit on and the writing boxes.
+    if (theme.sheet) r.setProperty('--sheet', theme.sheet);
+    applyAccent(r);
+  }
+  // Theme color: the highlight used for the logo, selected buttons, the Today tag, Add and the clock.
+  function applyAccent(r) {
+    if (!theme.accent) { r.removeProperty('--accent'); r.removeProperty('--on-accent'); return; }
+    r.setProperty('--accent', theme.accent);
+    r.setProperty('--accent-soft', 'color-mix(in srgb, ' + theme.accent + ' 18%, var(--bg))');
+    r.setProperty('--on-accent', isDark(theme.accent) ? '#ffffff' : '#111111');
+  }
+  function saveTheme(t) {
+    theme = t;
+    try { localStorage.setItem(THEME_KEY, JSON.stringify(theme)); } catch (_) {}
+    applyTheme(); paintColorsDialog();
+  }
+  function swatch(p, current, onPick) {
+    const b = el('button', 'swatch'); b.type = 'button'; b.title = p.name;
+    b.setAttribute('aria-label', p.name);
+    b.setAttribute('aria-pressed', String(current));
+    const chip = el('span', 'chip-c');
+    if (p.bg) { chip.style.background = p.bg; chip.style.color = p.fg; chip.textContent = 'Aa'; } else { chip.classList.add('default'); chip.textContent = 'Aa'; }
+    b.append(chip, el('span', 'sw-name', p.name));
+    b.addEventListener('click', onPick);
+    return b;
+  }
+  const cs = getComputedStyle(document.documentElement);
+  function paintColorsDialog() {
+    const box = $('appSwatches'); box.textContent = '';
+    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg && (p.sheet || null) === (theme.sheet || null), () => saveTheme({ ...theme, bg: p.bg, fg: p.fg, sheet: p.sheet || null })));
+    fillFonts($('appFont'), theme.font);
+    const acc = $('accentSwatches'); acc.textContent = '';
+    for (const a of ACCENTS) {
+      const b = swatch({ name: a.name, bg: a.c || null, fg: null }, (a.c || null) === (theme.accent || null), () => saveTheme({ ...theme, accent: a.c }));
+      const chip = b.querySelector('.chip-c'); chip.textContent = ''; chip.className = 'chip-c dot-c';
+      chip.style.background = a.c || '#2b55c9';
+      acc.append(b);
+    }
+    $('appAccent').value = theme.accent || resolved('--accent');
+    $('appBg').value = theme.bg || toHex(cs.getPropertyValue('--bg'));
+    $('appFg').value = theme.fg || toHex(cs.getPropertyValue('--ink'));
+    $('appSheet').value = theme.sheet || resolved('--sheet');
+    paintSaved();
+  }
+  // The color a token actually shows as (tokens can be mixes), as #rrggbb.
+  function resolved(token) {
+    const p = el('span'); p.style.background = 'var(' + token + ')'; p.hidden = false; p.style.position = 'absolute'; document.body.append(p);
+    const c = getComputedStyle(p).backgroundColor; p.remove();
+    let m = (c.match(/[\d.]+/g) || ['255', '255', '255']).map(Number);
+    if (c.startsWith('color(')) m = m.map((n) => n * 255); // color-mix results come back as color(srgb r g b) with 0 to 1 values
+    return '#' + m.slice(0, 3).map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')).join('');
+  }
+  $('appAccent').addEventListener('input', (e) => saveTheme({ ...theme, accent: e.target.value }));
+  $('appSheet').addEventListener('input', (e) => saveTheme({ ...theme, sheet: e.target.value }));
+  function toHex(c) { c = c.trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff'; }
+  $('appFont').addEventListener('change', (e) => saveTheme({ ...theme, font: e.target.value }));
+  $('appBg').addEventListener('input', (e) => saveTheme({ ...theme, bg: e.target.value, fg: theme.fg || toHex(cs.getPropertyValue('--ink')) }));
+  $('appFg').addEventListener('input', (e) => saveTheme({ ...theme, bg: theme.bg || toHex(cs.getPropertyValue('--bg')), fg: e.target.value }));
+  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, sheet: null, font: null, accent: null }));
+  window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('settingsDialog').open) paintColorsDialog(); } });
+  loadTheme(); applyTheme();
+
+  // Saved styles: name the current colors + font and switch back to them any time (saved per computer).
+  const SAVED_KEY = 'daybook.savedStyles';
+  const STYLE_FIELDS = ['bg', 'fg', 'sheet', 'font', 'accent'];
+  function pickStyle(t) {
+    const o = {};
+    for (const k of STYLE_FIELDS) { let v = t && t[k] ? String(t[k]) : null; if (v && k !== 'font') v = v.toLowerCase(); o[k] = v; }
+    if (o.font === 'IBM Plex Sans') o.font = null;
+    if (!o.bg || !o.fg) { o.bg = null; o.fg = null; } // colors only count as a pair
+    return o;
+  }
+  const sameStyle = (a, b) => { a = pickStyle(a); b = pickStyle(b); return STYLE_FIELDS.every((k) => a[k] === b[k]); };
+  function loadSaved() {
+    try { const v = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => x && x.name && x.style) : []; } catch (_) { return []; }
+  }
+  function storeSaved(list) { try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch (_) {} paintSaved(); }
+  let savedNoteT = null;
+  function savedNote(msg, undo) {
+    const n = $('savedNote'); n.textContent = msg; n.hidden = false;
+    if (undo) { const b = el('button', 'linkbtn undo', 'Undo'); b.type = 'button'; b.addEventListener('click', () => { undo(); n.hidden = true; }); n.append(b); }
+    clearTimeout(savedNoteT); savedNoteT = setTimeout(() => { n.hidden = true; }, undo ? 8000 : 2500);
+  }
+  function paintSaved() {
+    const list = loadSaved(), box = $('savedSwatches'); box.textContent = '';
+    $('savedEmpty').hidden = list.length > 0;
+    list.forEach((s, i) => {
+      const st = pickStyle(s.style);
+      const b = swatch({ name: s.name, bg: st.bg, fg: st.fg }, sameStyle(st, theme), () => { saveTheme({ ...theme, ...st }); savedNote('Using “' + s.name + '”.'); });
+      b.title = 'Use “' + s.name + '”';
+      const chip = b.querySelector('.chip-c');
+      if (st.font) chip.style.fontFamily = fontStack(st.font);
+      if (st.sheet && !st.bg) { chip.classList.remove('default'); chip.style.background = st.sheet; chip.style.color = 'var(--ink)'; }
+      if (st.accent) { const d = el('span', 'acc'); d.style.background = st.accent; chip.append(d); }
+      const del = el('button', 'saved-del', '×'); del.type = 'button';
+      del.title = 'Delete “' + s.name + '”'; del.setAttribute('aria-label', 'Delete saved style ' + s.name);
+      del.addEventListener('click', () => {
+        const now = loadSaved(), at = now.findIndex((x) => x.name === s.name);
+        if (at < 0) return;
+        const [gone] = now.splice(at, 1); storeSaved(now);
+        savedNote('Deleted “' + gone.name + '”.', () => { const l = loadSaved(); if (!l.some((x) => x.name === gone.name)) { l.splice(Math.min(at, l.length), 0, gone); storeSaved(l); } });
+      });
+      const wrap = el('span', 'saved-item'); wrap.append(b, del); box.append(wrap);
+    });
+  }
+  function saveCurrentStyle() {
+    const list = loadSaved(), input = $('styleName');
+    let name = input.value.trim().replace(/\s+/g, ' ').slice(0, 24);
+    if (!name) { let n = list.length + 1; while (list.some((x) => x.name.toLowerCase() === ('style ' + n))) n++; name = 'Style ' + n; }
+    const style = pickStyle(theme);
+    const at = list.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (at >= 0) { list[at] = { name: list[at].name, style }; storeSaved(list); savedNote('Updated “' + list[at].name + '”.'); }
+    else { list.push({ name, style }); storeSaved(list); savedNote('Saved “' + name + '”.'); }
+    input.value = '';
+  }
+  $('saveStyle').addEventListener('click', saveCurrentStyle);
+  $('styleName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveCurrentStyle(); } });
+  window.addEventListener('storage', (e) => { if (e.key === SAVED_KEY && $('settingsDialog').open) paintSaved(); });
+
+  // Sticky note colors: each sticky keeps its own, saved with the window.
+  let stickyStyle = { bg: params.get('bg') || STICKY_PRESETS[0].bg, fg: params.get('fg') || STICKY_PRESETS[0].fg, font: params.get('font') || null };
+  function applySticky() {
+    document.body.style.setProperty('--note', stickyStyle.bg);
+    document.body.style.setProperty('--note-ink', stickyStyle.fg);
+    document.body.style.setProperty('--note-muted', 'color-mix(in srgb, ' + stickyStyle.fg + ' 65%, ' + stickyStyle.bg + ')');
+    $('stBg').value = stickyStyle.bg; $('stFg').value = stickyStyle.fg;
+    if (stickyStyle.font) document.body.style.setProperty('--body', fontStack(stickyStyle.font)); else document.body.style.removeProperty('--body');
+    if ($('stFont').options.length === 0 || $('stFont').value !== (stickyStyle.font || 'IBM Plex Sans')) fillFonts($('stFont'), stickyStyle.font);
+    const box = $('stickySwatches'); box.textContent = '';
+    for (const p of STICKY_PRESETS) box.append(swatch(p, p.bg === stickyStyle.bg && p.fg === stickyStyle.fg, () => setSticky({ ...stickyStyle, bg: p.bg, fg: p.fg })));
+  }
+  function setSticky(s) { stickyStyle = s; applySticky(); api.windows.setStyle(s); }
+  $('stBg').addEventListener('input', (e) => setSticky({ ...stickyStyle, bg: e.target.value }));
+  $('stFg').addEventListener('input', (e) => setSticky({ ...stickyStyle, fg: e.target.value }));
+  $('stFont').addEventListener('change', (e) => setSticky({ ...stickyStyle, font: e.target.value === 'IBM Plex Sans' ? null : e.target.value }));
+
+  // Zoom: per window, remembered. Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+mouse wheel work too.
+  const paintZoom = (z) => document.querySelectorAll('.zoom .zval').forEach((b) => { b.textContent = Math.round(z * 100) + '%'; });
+  document.querySelectorAll('.zoom [data-zoom]').forEach((b) => b.addEventListener('click', async () => paintZoom(await api.windows.zoom(Number(b.dataset.zoom)))));
+  api.windows.onZoom(paintZoom);
+  api.windows.zoom(null).then(paintZoom);
+  if (WEB) $('zoomHint').textContent = 'Zoom out to fit more on the screen. A folding phone keeps one zoom for the outside screen and another for when it’s open.';
+  if (VIEW === 'note') applySticky();
+
+  $('colorsBtn').addEventListener('click', () => {
+    if (VIEW === 'note') { const bar = $('stickyColors'); bar.hidden = !bar.hidden; $('colorsBtn').setAttribute('aria-pressed', String(!bar.hidden)); return; }
+    openSettings();
+  });
+
+
+  // See-through slider, for this window only.
+  function wireOpacity(slider, pct) {
+    let t = null;
+    const show = (v) => { slider.value = String(Math.round(v * 100)); pct.textContent = Math.round(v * 100) + '%'; };
+    api.windows.opacity(null).then(show);
+    slider.addEventListener('input', () => {
+      const v = Number(slider.value) / 100; pct.textContent = slider.value + '%';
+      clearTimeout(t); t = setTimeout(() => api.windows.opacity(v), 30);
+    });
+  }
+  wireOpacity($('stOpacity'), $('stOpacityPct'));
+  wireOpacity($('winOpacity'), $('winOpacityPct'));
+
+  // ---------- composer: one writing box per column, each stamps its line with the current time ----------
+  // The first box (Notes) is always there; the others are made for each column when side by side.
+  function paintComposers() {
+    const box = document.querySelector('.composers');
+    const keep = new Map([...box.querySelectorAll('form.compose.extra')].map((f) => [f.dataset.col, f]));
+    for (const c of cols.slice(1)) {
+      let f = keep.get(c.id);
+      if (!f) {
+        f = el('form', 'compose extra'); f.dataset.col = c.id;
+        const ta = el('textarea'); ta.rows = 1;
+        const add = el('button', 'add', 'Add'); add.type = 'submit'; add.disabled = true;
+        f.append(el('span', 'clock', $('form').querySelector('.clock').textContent), ta, add);
+        wireCompose(f);
+      }
+      keep.delete(c.id);
+      tint(f, c.id);
+      const ta = f.querySelector('textarea');
+      ta.placeholder = 'Add to ' + c.name + '…'; ta.setAttribute('aria-label', 'New line in ' + c.name);
+      box.append(f); // in column order
+    }
+    for (const f of keep.values()) f.remove();
+    document.body.style.setProperty('--ncols', String(cols.length));
+  }
+  for (const form of document.querySelectorAll('form.compose')) wireCompose(form);
+  function wireCompose(form) {
+    const ta = form.querySelector('textarea'), add = form.querySelector('.add');
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; add.disabled = !ta.value.trim(); };
+    ta.addEventListener('input', grow);
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = ta.value.replace(/\s+$/, '');
+      if (!v.trim()) return;
+      ta.value = ''; grow(); ta.focus();
+      const line = await api.notes.add(v, form.dataset.col);
+      if (line) freshId = line.id;
+    });
+  }
+
+  // A small list of columns next to a line's ⇄ button.
+  function colMenu(anchor, options, pick) {
+    closeColMenu();
+    const m = el('div', 'colmenu'); m.setAttribute('role', 'menu');
+    for (const c of options) {
+      const b = tint(el('button', 'colmenu-item', c.name), c.id); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => { closeColMenu(); pick(c); });
+      m.append(b);
+    }
+    document.body.append(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + 'px';
+    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.querySelector('button').focus();
+    setTimeout(() => document.addEventListener('pointerdown', closeColMenuOutside, true), 0);
+    m.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeColMenu(); anchor.focus(); } });
+  }
+  function closeColMenuOutside(e) { if (!e.target.closest('.colmenu')) closeColMenu(); }
+  function closeColMenu() {
+    document.querySelectorAll('.colmenu').forEach((x) => x.remove());
+    document.removeEventListener('pointerdown', closeColMenuOutside, true);
+  }
+  addEventListener('scroll', closeColMenu, true);
+
+  // ---------- header controls ----------
+  $('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); paintSearchBtn(); });
+  // Phones: search is a magnifying glass; tapping it opens the search box under the top bar.
+  function paintSearchBtn() {
+    const open = document.body.classList.contains('searching');
+    $('searchBtn').setAttribute('aria-expanded', String(open));
+    $('searchBtn').setAttribute('aria-pressed', String(open || !!query));
+  }
+  function openSearch(on) {
+    document.body.classList.toggle('searching', on);
+    if (on) $('search').focus();
+    else if (query) { $('search').value = ''; query = ''; render(); }
+    paintSearchBtn();
+  }
+  $('searchBtn').addEventListener('click', () => openSearch(!document.body.classList.contains('searching')));
+  $('search').addEventListener('blur', () => { if (!$('search').value.trim()) setTimeout(() => { if (document.activeElement !== $('search') && !$('search').value.trim()) openSearch(false); }, 150); });
+  $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') openSearch(false); });
+  api.ui.onFind(() => { $('search').focus(); $('search').select(); });
+  function paintFmt() {
+    document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.fmt === '24') === use24)));
+  }
+  function setFmt(on24) {
+    use24 = on24;
+    try { localStorage.setItem(PREF_KEY, use24 ? '24' : '12'); } catch (_) {}
+    paintFmt(); tick(); render();
+  }
+  document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.addEventListener('click', () => setFmt(b.dataset.fmt === '24')));
+  window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
+  const sideBySide = () => twoCols && cols.length > 1;
+  function paintCols() {
+    document.body.classList.toggle('two', sideBySide());
+    $('setTwo').checked = twoCols;
+    $('setTwo').disabled = cols.length < 2;
+    $('cols').hidden = cols.length < 2;
+    $('cols').setAttribute('aria-pressed', String(sideBySide()));
+    $('cols').title = sideBySide() ? 'Show everything in one column' : 'Show ' + cols.map((c) => c.name).join(', ') + ' side by side';
+  }
+  function setTwo(on) {
+    twoCols = on;
+    try { localStorage.setItem(COLS_KEY, twoCols ? '2' : '1'); } catch (_) {}
+    paintCols(); paintNames(); render();
+  }
+  $('cols').addEventListener('click', () => setTwo(!twoCols));
+  $('setTwo').addEventListener('change', (e) => setTwo(e.target.checked));
+  function paintNames() {
+    const all = cols.map((c) => c.name).join(' | ');
+    $('cols').textContent = all.length <= 26 ? all : cols.length + ' columns';
+    $('cols').setAttribute('aria-label', 'Columns: ' + cols.map((c) => c.name).join(', '));
+    // Phones show a small columns picture instead of the names.
+    const ico = el('span', 'cols-ico'); ico.setAttribute('aria-hidden', 'true');
+    ico.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17"><rect x="3" y="4.5" width="7.5" height="15" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="13.5" y="4.5" width="7.5" height="15" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>';
+    const txt = el('span', 'cols-txt', $('cols').textContent);
+    $('cols').textContent = ''; $('cols').append(ico, txt);
+    $('entry').placeholder = sideBySide() ? 'Add to ' + cols[0].name + '…' : 'Write a note…';
+    $('entry').setAttribute('aria-label', 'New line in ' + cols[0].name);
+    paintColList();
+    setTitle();
+  }
+  window.addEventListener('storage', (e) => { if (e.key === COLS_KEY) { twoCols = e.newValue === '2'; paintCols(); paintNames(); render(); } });
+
+  // Settings → General → Columns: rename in place, × removes, + adds.
+  function paintColList() {
+    const ol = $('colList');
+    const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('#colList') ? document.activeElement.dataset.col : null;
+    ol.textContent = '';
+    cols.forEach((c, i) => {
+      const li = tint(el('li', 'colitem'), c.id);
+      const dot = el('span', 'coldot'); dot.setAttribute('aria-hidden', 'true');
+      const inp = el('input'); inp.value = c.name; inp.maxLength = 24; inp.autocomplete = 'off'; inp.spellcheck = false;
+      inp.dataset.col = c.id; inp.setAttribute('aria-label', 'Name of column ' + (i + 1));
+      inp.addEventListener('change', () => rename(c.id, inp.value));
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+      li.append(dot, inp);
+      if (i === 0) li.append(el('span', 'colfirst', 'first'));
+      else {
+        const x = el('button', 'saved-del colx', '×'); x.type = 'button';
+        x.title = 'Remove ' + c.name; x.setAttribute('aria-label', 'Remove column ' + c.name);
+        x.addEventListener('click', () => removeColumn(c.id));
+        li.append(x);
+      }
+      ol.append(li);
+      if (focused === c.id) inp.focus();
+    });
+    $('addCol').disabled = cols.length >= MAX_COLS;
+    $('addCol').title = cols.length >= MAX_COLS ? 'Up to ' + MAX_COLS + ' columns' : '';
+  }
+  let colNoteT = null;
+  function colNote(msg, undo) {
+    const n = $('colNote'); n.textContent = msg; n.hidden = false;
+    if (undo) { const b = el('button', 'linkbtn undo', 'Undo'); b.type = 'button'; b.addEventListener('click', () => { undo(); n.hidden = true; }); n.append(b); }
+    clearTimeout(colNoteT); colNoteT = setTimeout(() => { n.hidden = true; }, undo ? 10000 : 3000);
+  }
+  async function removeColumn(id) {
+    const before = cols.slice(), gone = cols.find((c) => c.id === id);
+    if (!gone) return;
+    const n = lines.filter((l) => l.col === id).length;
+    await setColumns(cols.filter((c) => c.id !== id));
+    colNote('Removed “' + gone.name + '”.' + (n ? ' Its ' + n + (n === 1 ? ' note is' : ' notes are') + ' now in ' + cols[0].name + '.' : ''), () => setColumns(before));
+  }
+  $('addCol').addEventListener('click', async () => {
+    if (cols.length >= MAX_COLS) return;
+    let k = cols.length + 1;
+    while (cols.some((c) => c.name.toLowerCase() === 'column ' + k)) k++;
+    const id = 'c-' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 5);
+    await setColumns([...cols, { id, name: 'Column ' + k }]);
+    await refresh();
+    const inp = $('colList').querySelector('input[data-col="' + id + '"]');
+    if (inp) { inp.focus(); inp.select(); }
+    if (!twoCols) colNote('Added. Tick “Show columns side by side” to see it next to the others.');
+  });
+
+  // ---------- settings ----------
+  // One Settings box with tabs. The gear opens the last tab you used (Style the first time);
+  // the sync status opens Sync, and File → Check for Updates opens About.
+  const TAB_KEY = 'daybook.settingsTab';
+  function showTab(name) {
+    document.querySelectorAll('#settingsDialog [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    document.querySelectorAll('#settingsDialog [data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+    try { localStorage.setItem(TAB_KEY, name); } catch (_) {}
+  }
+  document.querySelectorAll('#settingsDialog [data-tab]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.tab === 'starred') { $('settingsDialog').close(); openStarred(); return; }
+    showTab(b.dataset.tab);
+  }));
+  function openStarred() {
+    if (!WEB) { api.windows.popout({ view: 'starred' }); return; }
+    setStarredOnly(true);
+  }
+  // Phone: the main screen shows only starred notes, with a bar to go back.
+  function setStarredOnly(on) {
+    starredOnly = on;
+    $('composer').hidden = on;
+    let bar = $('starBar');
+    if (on && !bar) {
+      bar = el('div', 'starbar'); bar.id = 'starBar';
+      const back = el('button', 'btn', '← All notes'); back.type = 'button';
+      back.addEventListener('click', () => setStarredOnly(false));
+      bar.append(el('span', 'starbar-title', '★ Starred notes'), back);
+      $('main').prepend(bar);
+    }
+    if (!on && bar) bar.remove();
+    setTitle(); render();
+    document.scrollingElement.scrollTop = on ? 0 : document.scrollingElement.scrollHeight;
+  }
+  function openSettings(tab) {
+    let last = null; try { last = localStorage.getItem(TAB_KEY); } catch (_) {}
+    showTab(tab || last || 'style');
+    paintColorsDialog(); paintDialog(); paintFmt(); paintCols(); paintNames();
+    if (!$('settingsDialog').open) $('settingsDialog').showModal();
+  }
+  $('openFolder').addEventListener('click', () => api.app.openDataFolder());
+  $('pad').addEventListener('click', () => api.windows.popout({ view: 'today' }));
+  $('newWin').addEventListener('click', () => api.windows.newMain());
+  $('closeWin').addEventListener('click', () => api.windows.close());
+  $('dock').addEventListener('click', () => api.windows.dock());
+  // The button says what the window is doing now: "Pinned" (stays on top) or "Pin" (click to keep on top).
+  function paintPin(on) {
+    $('pin').setAttribute('aria-pressed', String(on));
+    $('pin').textContent = on ? 'Pinned' : 'Pin';
+    $('pin').title = on ? 'On top of other windows. Click to stop keeping it on top.' : 'Keep this window on top of other windows';
+  }
+  $('pin').addEventListener('click', async () => {
+    const on = await api.windows.pin($('pin').getAttribute('aria-pressed') !== 'true');
+    paintPin(on);
+    toast(on ? 'Pinned on top' : 'Unpinned');
+  });
+
+  function tick() { const t = fmtTime(new Date().toISOString()); document.querySelectorAll('.clock').forEach((c) => { c.textContent = t; }); }
+
+  // ---------- start ----------
+  (async function start() {
+    today = await api.notes.today();
+    // Column names used to be kept per computer; carry them over once (a list set anywhere else wins).
+    try {
+      const old = JSON.parse(localStorage.getItem('daybook.colNames') || 'null');
+      if (old && !localStorage.getItem('daybook.colNamesMoved')) {
+        await api.notes.setColumns([{ id: 'notes', name: old.notes || 'Notes' }, { id: 'trades', name: old.trades || 'Log' }], true);
+        localStorage.setItem('daybook.colNamesMoved', '1');
+      }
+    } catch (_) {}
+    cols = await api.notes.columns();
+    setTitle(); paintFmt(); paintCols(); paintNames(); paintComposers(); tick(); setInterval(tick, 10000);
+    if (POPOUT) paintPin(await api.windows.isPinned());
+    syncStatus = await api.sync.status(); paintChip();
+    paintSettings(await api.app.settings());
+    version = await api.app.version(); upd = await api.updates.status(); paintUpdate();
+    api.updates.onChange(onUpdate);
+    await refresh();
+    document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
+    if ((VIEW === 'all' || VIEW === 'today') && !TOUCH) entry.focus(); // on a phone, don't pop up the keyboard
+
+    api.notes.onChange(refresh);
+    api.notes.onDayChange((k) => { today = k; setTitle(); render(); });
+    api.sync.onChange((s) => { syncStatus = s; paintChip(); });
+  })();
+})();
