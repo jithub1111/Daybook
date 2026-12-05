@@ -23,7 +23,7 @@
     <div class="spacer"></div>
     <input class="search" id="search" type="search" placeholder="Search notes" aria-label="Search notes">
     <button class="btn" id="cols" type="button" aria-pressed="false" title="Show two columns side by side">Notes | Log</button>
-    <button class="btn" id="colorsBtn" type="button" title="Colors, font and see-through">Style</button>
+    <button class="btn gear" id="colorsBtn" type="button" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M10.3 2.6h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.8c.1.6.1 1.3 0 1.9l2 1.8-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.8a6 6 0 0 1 0-1.9l-2-1.8 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
     <button class="btn" id="fmt" type="button" title="Switch between 12-hour and 24-hour time">24h</button>
     <div class="zoom" id="zoomTop" role="group" aria-label="Zoom">
       <button class="btn" type="button" data-zoom="-1" title="Zoom out (Ctrl+-)" aria-label="Zoom out">−</button>
@@ -75,40 +75,63 @@
   </div>
 </footer>
 
-<dialog id="accountDialog" aria-labelledby="accTitle">
-  <form method="dialog" class="dlg" id="accForm">
-    <h2 id="accTitle">Where your notes are saved</h2>
-    <div id="accBody"></div>
-    <p class="err" id="accErr" hidden></p>
-    <div class="dlg-actions" id="accActions"></div>
-    <label class="opt" id="startOpt" hidden><input type="checkbox" id="startAtLogin"> Start Daybook when this computer starts, so your windows and sticky notes come back after a restart</label>
-    <div class="ver" id="ver"><span id="verText">Daybook</span><button class="linkbtn" id="checkUpd" type="button">Check for updates</button></div>
-  </form>
-</dialog>
-
-<dialog id="colorsDialog" aria-labelledby="colTitle">
+<dialog id="settingsDialog" class="settings" aria-labelledby="setTitle">
   <form method="dialog" class="dlg">
-    <h2 id="colTitle">Style</h2>
-    <p class="muted">Colors and font apply to every Daybook window on this computer. Sticky notes have their own: open a sticky and click Style.</p>
-    <div class="swatches big" id="appSwatches"></div>
-    <div class="custom">
-      <label>App background <input type="color" id="appBg"></label>
-      <label>Text background <input type="color" id="appSheet"></label>
-      <label>Text <input type="color" id="appFg"></label>
-      <label>Font <select id="appFont" class="fontsel"></select></label>
+    <h2 id="setTitle">Settings</h2>
+    <div class="tabs" role="tablist" aria-label="Settings">
+      <button type="button" role="tab" data-tab="general">General</button>
+      <button type="button" role="tab" data-tab="style">Style</button>
+      <button type="button" role="tab" data-tab="sync">Sync</button>
+      <button type="button" role="tab" data-tab="about">About</button>
     </div>
-    <div class="themerow">
-      <span class="lbl">Theme color</span>
-      <div class="swatches" id="accentSwatches"></div>
-      <label class="custom-acc">Custom <input type="color" id="appAccent"></label>
-    </div>
-    <p class="muted">The theme color is used for the “book” in the name, selected buttons, the Today tag, the Add button and the clock.</p>
-    <label class="see">This window’s see-through <input type="range" id="winOpacity" min="20" max="100" step="5" value="100"> <span class="pct" id="winOpacityPct">100%</span></label>
-    <p class="muted">Each window keeps its own see-through level. Lower it to see what’s behind the window.</p>
-    <div class="dlg-actions">
-      <button class="btn" type="button" id="appReset">Use default style</button>
-      <button class="btn primary" type="submit">Done</button>
-    </div>
+
+    <section class="tabpanel" data-panel="general" role="tabpanel">
+      <div class="setrow"><span class="lbl">Time</span>
+        <div class="seg" role="group" aria-label="Time format"><button type="button" data-fmt="24">24-hour</button><button type="button" data-fmt="12">12-hour</button></div>
+      </div>
+      <label class="opt"><input type="checkbox" id="setTwo"> Show two columns side by side</label>
+      <div class="names">
+        <label>First column <input id="nameNotes" maxlength="24" autocomplete="off"></label>
+        <label>Second column <input id="nameTrades" maxlength="24" autocomplete="off"></label>
+      </div>
+      <label class="opt" id="startOpt" hidden><input type="checkbox" id="startAtLogin"> Start Daybook when this computer starts, so your windows and sticky notes come back after a restart</label>
+    </section>
+
+    <section class="tabpanel" data-panel="style" role="tabpanel">
+      <p class="muted">Colors and font apply to every Daybook window on this computer. Sticky notes have their own: open a sticky and click the gear.</p>
+      <div class="swatches big" id="appSwatches"></div>
+      <div class="custom">
+        <label>App background <input type="color" id="appBg"></label>
+        <label>Text background <input type="color" id="appSheet"></label>
+        <label>Text <input type="color" id="appFg"></label>
+        <label>Font <select id="appFont" class="fontsel"></select></label>
+      </div>
+      <div class="themerow">
+        <span class="lbl">Theme color</span>
+        <div class="swatches" id="accentSwatches"></div>
+        <label class="custom-acc">Custom <input type="color" id="appAccent"></label>
+      </div>
+      <p class="muted">The theme color is used for the “book” in the name, selected buttons, the Today tag, the Add button and the clock.</p>
+      <label class="see">This window’s see-through <input type="range" id="winOpacity" min="20" max="100" step="5" value="100"> <span class="pct" id="winOpacityPct">100%</span></label>
+      <p class="muted">Each window keeps its own see-through level. Lower it to see what’s behind the window.</p>
+      <div class="dlg-actions left"><button class="btn" type="button" id="appReset">Use default style</button></div>
+    </section>
+
+    <section class="tabpanel" data-panel="sync" role="tabpanel">
+      <h3 class="panel-title">Where your notes are saved</h3>
+      <div id="accBody"></div>
+      <p class="err" id="accErr" hidden></p>
+      <div class="dlg-actions left" id="accActions"></div>
+    </section>
+
+    <section class="tabpanel" data-panel="about" role="tabpanel">
+      <p class="about-name">Day<em>book</em></p>
+      <div class="ver" id="ver"><span id="verText">Daybook</span><button class="linkbtn" id="checkUpd" type="button">Check for updates</button></div>
+      <p class="muted">Daybook checks for a new version every few minutes. When there is one, the small tag under your sync status turns red.</p>
+      <div class="dlg-actions left"><button class="btn" type="button" id="openFolder">Open notes folder</button></div>
+    </section>
+
+    <div class="dlg-actions"><button class="btn primary" type="submit">Done</button></div>
   </form>
 </dialog>
 

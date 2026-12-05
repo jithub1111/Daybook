@@ -58,9 +58,23 @@
     const y = parseKey(today); y.setDate(y.getDate() - 1);
     return k === keyOf(y) ? 'Yesterday' : '';
   }
-  function toast(msg) {
-    const t = $('toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800);
+  // A short message at the bottom. With an action it gets a button and stays up longer.
+  function toast(msg, action) {
+    const t = $('toast'); t.textContent = msg;
+    t.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = el('button', 'toast-btn', action.label); b.type = 'button';
+      b.addEventListener('click', () => { t.classList.remove('show'); action.run(); });
+      t.append(b);
+    }
+    t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), action ? 8000 : 1800);
+  }
+  // Delete a note, with an Undo delete button in case it was an accident.
+  async function deleteNote(l) {
+    const text = l.text;
+    await api.notes.remove(l.id);
+    toast('Note deleted', { label: 'Undo delete', run: async () => { if (await api.notes.restore(l.id, text)) toast('Note restored'); } });
   }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -113,7 +127,7 @@
     tx.addEventListener('blur', async () => {
       const v = tx.innerText.replace(/\n+$/, '');
       if (v === l.text) { highlight(tx, l.text); return; }
-      if (!v.trim()) { await api.notes.remove(l.id); toast('Note deleted'); return; }
+      if (!v.trim()) { await deleteNote(l); return; }
       await api.notes.edit(l.id, v); toast('Note updated');
     });
     return tx;
@@ -191,8 +205,10 @@
   }
 
   function lineItem(l, tagTrades) {
-    const li = el('li', 'line' + (l.id === freshId ? ' fresh' : '') + (l.collapsed && !query ? ' collapsed' : ''));
+    const li = el('li', 'line' + (l.id === freshId ? ' fresh' : '') + (l.collapsed && !query ? ' collapsed' : '') + (l.starred ? ' starred' : ''));
     li.dataset.id = l.id;
+    // A yellow star right before the time marks an important note.
+    if (l.starred) { const m = el('span', 'star-mark', '★'); m.title = 'Starred'; m.setAttribute('aria-label', 'Starred'); li.append(m); }
     const st = el('time', 'stamp', fmtTime(l.t)); st.dateTime = l.t;
     st.title = new Date(l.t).toLocaleString() + ' · drag out of the window to make a sticky note';
     tearOff(st, l.text, (at) => stickOut(l, at));
@@ -219,12 +235,17 @@
     stick.addEventListener('click', () => stickOut(l));
     const del = el('button', 'del', '×'); del.type = 'button';
     del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
-    del.addEventListener('click', async () => { await api.notes.remove(l.id); toast('Deleted'); });
+    del.addEventListener('click', () => deleteNote(l));
     const fold = el('button', 'fold', l.collapsed ? '▾' : '▴'); fold.type = 'button';
     fold.title = l.collapsed ? 'Show the whole line' : 'Shorten to two lines';
     fold.setAttribute('aria-label', fold.title + ' (' + fmtTime(l.t) + ')');
     fold.addEventListener('click', () => api.notes.collapse(l.id, !l.collapsed));
-    const acts = el('span', 'acts'); acts.append(fold, mv, stick, del);
+    const star = el('button', 'star', '★'); star.type = 'button';
+    star.title = l.starred ? 'Remove the star' : 'Star this note so it stands out';
+    star.setAttribute('aria-label', (l.starred ? 'Remove the star from' : 'Star') + ' the note at ' + fmtTime(l.t));
+    star.setAttribute('aria-pressed', String(!!l.starred));
+    star.addEventListener('click', async () => { await api.notes.star(l.id, !l.starred); toast(l.starred ? 'Star removed' : 'Starred'); });
+    const acts = el('span', 'acts'); acts.append(star, fold, mv, stick, del);
     li.append(st, body, acts);
     return li;
   }
@@ -259,6 +280,7 @@
         const card = el('article', 'sticky-card');
         const meta = el('div', 'sticky-meta');
         const tm = el('time', 'stamp', fmtTime(l.t)); tm.dateTime = l.t;
+        if (l.starred) meta.append(el('span', 'star-inline', '★'));
         meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
         if (l.col === 'trades') meta.append(el('span', 'tag-trade', nm('trades')));
         card.append(editableText(l, 'text sticky-text'), meta);
@@ -312,10 +334,11 @@
   }
   function copyDay(k) {
     const dl = lines.filter((l) => l.day === k);
-    const fmtLines = (ls) => ls.map((l) => fmtTime(l.t) + '  ' + l.text).join('\n');
+    const st = (l) => (l.starred ? '★ ' : '');
+    const fmtLines = (ls) => ls.map((l) => st(l) + fmtTime(l.t) + '  ' + l.text).join('\n');
     const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + (twoCols
       ? ['notes', 'trades'].map((c) => { const ls = dl.filter((l) => l.col === c); return ls.length ? '\n' + nm(c) + '\n' + fmtLines(ls) : ''; }).join('')
-      : dl.map((l) => fmtTime(l.t) + '  ' + (l.col === 'trades' ? '[' + nm('trades') + '] ' : '') + l.text).join('\n'));
+      : dl.map((l) => st(l) + fmtTime(l.t) + '  ' + (l.col === 'trades' ? '[' + nm('trades') + '] ' : '') + l.text).join('\n'));
     navigator.clipboard.writeText(text).then(() => toast('Copied ' + fmtShort(k)), () => toast('Could not copy'));
   }
 
@@ -332,7 +355,7 @@
     if (!syncStatus) return;
     $('account').dataset.state = syncStatus.signedIn ? syncStatus.state : (syncStatus.state === 'signing-in' ? 'signing-in' : 'signed-out');
     $('accountText').textContent = chipText(syncStatus);
-    if ($('accountDialog').open) paintDialog();
+    if ($('settingsDialog').open) paintDialog();
   }
   function btn(label, cls, onClick, html) {
     const b = el('button', 'btn' + (cls ? ' ' + cls : '')); b.type = 'button';
@@ -344,7 +367,6 @@
   function paintDialog() {
     const s = syncStatus, body = $('accBody'), actions = $('accActions');
     body.textContent = ''; actions.textContent = '';
-    const close = btn('Close', '', () => $('accountDialog').close());
 
     if (s.signedIn) {
       body.append(el('p', null, 'Your notes are saved on this computer and synced to your Google account. Sign in with the same account on another computer to see them there too.'));
@@ -356,8 +378,6 @@
       showErr(s.state === 'error' ? s.message : '');
       actions.append(
         btn('Sign out', '', async () => { await api.sync.signOut(); toast('Signed out'); }),
-        btn('Open notes folder', '', () => api.app.openDataFolder()),
-        close,
         btn('Sync now', 'primary', async () => { const r = await api.sync.now(); if (!r.ok) showErr(r.message); else toast('Synced'); }),
       );
       return;
@@ -377,7 +397,6 @@
       showErr('');
       actions.append(
         btn('Open Google Cloud Console', '', () => api.app.openSetupGuide()),
-        close,
         btn('Save', 'primary', async () => {
           const r = await api.sync.configure(id.value, sec.value);
           if (!r.ok) { showErr(r.message); return; }
@@ -392,8 +411,6 @@
     if (s.state === 'signing-in') body.append(el('p', 'muted', 'A Google sign-in page is open in your browser. Finish there and come back.'));
     showErr(s.state !== 'signing-in' ? s.message && /sign/i.test(s.message) && !/Signed out/.test(s.message) ? s.message : '' : '');
     actions.append(
-      btn('Open notes folder', '', () => api.app.openDataFolder()),
-      close,
       btn('', 'primary gbtn', async () => {
         showErr('');
         const r = await api.sync.signIn();
@@ -401,7 +418,7 @@
       }, G_ICON + '<span>' + (s.state === 'signing-in' ? 'Open sign-in page again' : 'Sign in with Google') + '</span>'),
     );
   }
-  $('account').addEventListener('click', () => { paintDialog(); $('accountDialog').showModal(); });
+  $('account').addEventListener('click', () => openSettings('sync'));
   // Clicking the dark area outside any box closes it (a press that started inside the box doesn't count,
   // so dragging a slider past the edge won't close it).
   for (const d of document.querySelectorAll('dialog')) {
@@ -483,7 +500,7 @@
   }
   function openUpdDialog() {
     if (!upd || !OFFERED.includes(upd.state)) return;
-    if ($('accountDialog').open) $('accountDialog').close();
+    if ($('settingsDialog').open) $('settingsDialog').close();
     paintUpdDialog();
     if (!$('updDialog').open) $('updDialog').showModal();
     if (!$('updGo').hidden) $('updGo').focus();
@@ -538,7 +555,7 @@
     toast(on ? 'Daybook will start with your computer' : 'Daybook won’t start with your computer');
   });
   api.app.onSettings(paintSettings);
-  api.ui.onShowUpdate(() => { paintDialog(); $('accountDialog').showModal(); });
+  api.ui.onShowUpdate(() => openSettings('about'));
 
   // ---------- colors ----------
   // App colors: a background and a text color for every window (saved per computer).
@@ -660,7 +677,7 @@
   $('appBg').addEventListener('input', (e) => saveTheme({ ...theme, bg: e.target.value, fg: theme.fg || toHex(cs.getPropertyValue('--ink')) }));
   $('appFg').addEventListener('input', (e) => saveTheme({ ...theme, bg: theme.bg || toHex(cs.getPropertyValue('--bg')), fg: e.target.value }));
   $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, sheet: null, font: null, accent: null }));
-  window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('colorsDialog').open) paintColorsDialog(); } });
+  window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('settingsDialog').open) paintColorsDialog(); } });
   loadTheme(); applyTheme();
 
   // Sticky note colors: each sticky keeps its own, saved with the window.
@@ -689,7 +706,7 @@
 
   $('colorsBtn').addEventListener('click', () => {
     if (VIEW === 'note') { const bar = $('stickyColors'); bar.hidden = !bar.hidden; $('colorsBtn').setAttribute('aria-pressed', String(!bar.hidden)); return; }
-    paintColorsDialog(); $('colorsDialog').showModal();
+    openSettings();
   });
 
 
@@ -725,25 +742,35 @@
   // ---------- header controls ----------
   $('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
   api.ui.onFind(() => { $('search').focus(); $('search').select(); });
-  function paintFmt() { $('fmt').textContent = use24 ? '24h' : '12h'; }
-  $('fmt').addEventListener('click', () => {
-    use24 = !use24;
+  function paintFmt() {
+    $('fmt').textContent = use24 ? '24h' : '12h';
+    document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.fmt === '24') === use24)));
+  }
+  function setFmt(on24) {
+    use24 = on24;
     try { localStorage.setItem(PREF_KEY, use24 ? '24' : '12'); } catch (_) {}
     paintFmt(); tick(); render();
-  });
+  }
+  $('fmt').addEventListener('click', () => setFmt(!use24));
+  document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.addEventListener('click', () => setFmt(b.dataset.fmt === '24')));
   window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
   function paintCols() {
     document.body.classList.toggle('two', twoCols);
+    $('setTwo').checked = twoCols;
     $('cols').setAttribute('aria-pressed', String(twoCols));
     $('cols').title = twoCols ? 'Show everything in one column' : 'Show ' + nm('notes') + ' and ' + nm('trades') + ' side by side';
   }
-  $('cols').addEventListener('click', () => {
-    twoCols = !twoCols;
+  function setTwo(on) {
+    twoCols = on;
     try { localStorage.setItem(COLS_KEY, twoCols ? '2' : '1'); } catch (_) {}
     paintCols(); paintNames(); render();
-  });
+  }
+  $('cols').addEventListener('click', () => setTwo(!twoCols));
+  $('setTwo').addEventListener('change', (e) => setTwo(e.target.checked));
   function paintNames() {
     $('cols').textContent = nm('notes') + ' | ' + nm('trades');
+    if (document.activeElement !== $('nameNotes')) $('nameNotes').value = nm('notes');
+    if (document.activeElement !== $('nameTrades')) $('nameTrades').value = nm('trades');
     $('entry').placeholder = twoCols ? 'Add to ' + nm('notes') + '…' : 'Write a note…';
     $('entryT').placeholder = 'Add to ' + nm('trades') + '…';
     $('entry').setAttribute('aria-label', 'New line in ' + nm('notes'));
@@ -752,6 +779,26 @@
   }
   window.addEventListener('storage', (e) => { if (e.key === NAMES_KEY) { loadNames(); paintNames(); render(); } });
   window.addEventListener('storage', (e) => { if (e.key === COLS_KEY) { twoCols = e.newValue === '2'; paintCols(); render(); } });
+  $('nameNotes').addEventListener('change', (e) => { rename('notes', e.target.value); toast('Column renamed'); });
+  $('nameTrades').addEventListener('change', (e) => { rename('trades', e.target.value); toast('Column renamed'); });
+
+  // ---------- settings ----------
+  // One Settings box with tabs. The gear opens the last tab you used (Style the first time);
+  // the sync status opens Sync, and File → Check for Updates opens About.
+  const TAB_KEY = 'daybook.settingsTab';
+  function showTab(name) {
+    document.querySelectorAll('#settingsDialog [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    document.querySelectorAll('#settingsDialog [data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+    try { localStorage.setItem(TAB_KEY, name); } catch (_) {}
+  }
+  document.querySelectorAll('#settingsDialog [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  function openSettings(tab) {
+    let last = null; try { last = localStorage.getItem(TAB_KEY); } catch (_) {}
+    showTab(tab || last || 'style');
+    paintColorsDialog(); paintDialog(); paintFmt(); paintCols(); paintNames();
+    if (!$('settingsDialog').open) $('settingsDialog').showModal();
+  }
+  $('openFolder').addEventListener('click', () => api.app.openDataFolder());
   $('pad').addEventListener('click', () => api.windows.popout({ view: 'today' }));
   $('newWin').addEventListener('click', () => api.windows.newMain());
   $('closeWin').addEventListener('click', () => api.windows.close());

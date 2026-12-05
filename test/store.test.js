@@ -66,3 +66,39 @@ test('collapsing a line is saved and merges like an edit', () => {
   assert.equal(b.list()[0].collapsed, true);
   assert.equal(a.setCollapsed(l.id, true), false, 'no change, no save');
 });
+
+test('undo delete brings a note back with its text, time and column', () => {
+  const f = tmp(); const s = new Store(f);
+  const l = s.add('keep me', new Date(2026, 11, 5, 9, 15), 'trades');
+  s.remove(l.id);
+  assert.equal(s.list().length, 0);
+  assert.equal(s.restore(l.id, 'keep me'), true);
+  const back = new Store(f).list();
+  assert.equal(back.length, 1);
+  assert.equal(back[0].text, 'keep me');
+  assert.equal(back[0].t, l.t);
+  assert.equal(back[0].col, 'trades');
+  assert.equal(s.restore(l.id, 'keep me'), false, 'restoring a note that is not deleted does nothing');
+  // The restore is newer than the delete, so it wins when another computer still has the delete.
+  const other = JSON.parse(JSON.stringify(s.data)); other.lines[l.id].deleted = true; other.lines[l.id].updated -= 1;
+  assert.equal(merge(s.data, other).lines[l.id].deleted, false);
+});
+
+test('a star is saved, listed and synced like other changes', () => {
+  const f = tmp(); const s = new Store(f);
+  const l = s.add('important for tomorrow');
+  assert.equal(s.list()[0].starred, false);
+  assert.equal(s.setStarred(l.id, true), true);
+  assert.equal(s.setStarred(l.id, true), false);
+  assert.equal(new Store(f).list()[0].starred, true);
+  const older = JSON.parse(JSON.stringify(s.data)); older.lines[l.id].starred = false; older.lines[l.id].updated -= 1;
+  assert.equal(merge(older, s.data).lines[l.id].starred, true);
+});
+
+test('a copy from an older Daybook without stars does not wipe a star', () => {
+  const s = new Store(tmp());
+  const l = s.add('x'); s.setStarred(l.id, true);
+  const fromOld = JSON.parse(JSON.stringify(s.data)); delete fromOld.lines[l.id].starred;
+  assert.equal(merge(s.data, fromOld).lines[l.id].starred, true);
+  assert.equal(merge(fromOld, s.data).lines[l.id].starred, true);
+});

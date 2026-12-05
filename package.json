@@ -1,7 +1,7 @@
 {
   "name": "daybook",
   "productName": "Daybook",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "description": "Notes with a date heading for every day and a time stamp on every line.",
   "main": "src/main.js",
   "author": "George",

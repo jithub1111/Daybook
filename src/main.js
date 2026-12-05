@@ -217,9 +217,11 @@ function registerIpc() {
   ipcMain.handle('notes:list', () => store.list());
   ipcMain.handle('notes:add', (_e, text, col) => store.add(text, new Date(), col));
   ipcMain.handle('notes:collapse', (_e, id, on) => store.setCollapsed(id, on));
+  ipcMain.handle('notes:star', (_e, id, on) => store.setStarred(id, on));
   ipcMain.handle('notes:move', (_e, id, col) => store.move(id, col));
   ipcMain.handle('notes:edit', (_e, id, text) => store.edit(id, text));
   ipcMain.handle('notes:remove', (_e, id) => store.remove(id));
+  ipcMain.handle('notes:restore', (_e, id, text) => store.restore(id, text));
   ipcMain.handle('notes:today', () => dayKey(new Date()));
 
   ipcMain.handle('win:popout', (e, spec, at) => { openWindow(spec || { view: 'today' }, at, sender(e)); });
