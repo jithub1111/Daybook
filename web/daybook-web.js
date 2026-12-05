@@ -399,13 +399,15 @@
     windows: {
       popout: async () => null, newMain: async () => null, close: async () => null, dock: async () => null,
       pin: async () => false, isPinned: async () => false, bounds: async () => null,
-      // Zoom for the whole app on this phone, in 10% steps (see viewport.js).
+      // Zoom for the whole app on this phone, in 10% steps, kept per screen size (see viewport.js).
       zoom: async (step) => {
         const Z = window.DaybookZoom; if (!Z) return 1;
         if (step == null) return Z.get();
         return step === 0 ? Z.set(1) : Z.set(Z.get() + step * 0.1);
       },
-      onZoom: noop, opacity: async () => 1, setStyle: async () => null,
+      // Folding or unfolding switches to that screen's zoom.
+      onZoom: (cb) => { const f = (e) => cb(e.detail); addEventListener('daybook-zoom', f); return () => removeEventListener('daybook-zoom', f); },
+      opacity: async () => 1, setStyle: async () => null,
     },
     sync: {
       status: async () => { await returning.catch(() => {}); return sync.status(); },

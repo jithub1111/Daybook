@@ -49,8 +49,8 @@ Open **https://jithub1111.github.io/Daybook/** in Safari (iPhone) or Chrome (And
 - **iPhone:** tap **Share**, then **Add to Home Screen**.
 - **Android:** tap **Install** in the banner, or the browser menu ⋮ → **Install app** / **Add to Home screen**.
 
-It gets its own icon, opens full screen and works offline. It's the same Daybook (same look, stars, columns, styles; zoom it out in Settings → General → Zoom to fit more on the screen);
-tap a note's time to see its buttons. In Settings → Sync, sign in with the same Google account as your computers to get
+It gets its own icon, opens full screen and works offline. It's the same Daybook (same look, stars, columns, styles; zoom it out in Settings → General → Zoom to fit more on the screen; a folding phone keeps one zoom closed and another open);
+hold a note (or tap its time) to see its buttons, tap a note to edit it, and tap 🔍 at the top to search. In Settings → Sync, sign in with the same Google account as your computers to get
 the same notes everywhere. New versions download by themselves: the small tag under the sync status turns red and says
 **Update**; tap it (or close and reopen Daybook) to switch.
 

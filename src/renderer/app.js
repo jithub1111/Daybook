@@ -143,7 +143,19 @@
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); tx.blur(); }
       if (e.key === 'Escape') { tx.textContent = l.text; tx.blur(); }
     });
+    // On a phone a note becomes editable when you tap it, so holding it can show its buttons instead.
+    if (TOUCH) {
+      tx.contentEditable = 'false';
+      tx.addEventListener('click', (e) => {
+        if (tx.isContentEditable) return;
+        tx.contentEditable = 'plaintext-only';
+        tx.focus();
+        const r = document.caretRangeFromPoint && document.caretRangeFromPoint(e.clientX, e.clientY);
+        if (r && tx.contains(r.startContainer)) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+      });
+    }
     tx.addEventListener('blur', async () => {
+      if (TOUCH) tx.contentEditable = 'false';
       const v = tx.innerText.replace(/\n+$/, '');
       if (v === l.text) { highlight(tx, l.text); return; }
       if (!v.trim()) { await deleteNote(l); return; }
@@ -274,15 +286,46 @@
     star.setAttribute('aria-pressed', String(!!l.starred));
     star.addEventListener('click', async () => { await api.notes.star(l.id, !l.starred); toast(l.starred ? 'Star removed' : 'Starred'); });
     const acts = el('span', 'acts'); acts.append(star, fold, mv, stick, del);
-    // Touch screens have no hover: tap the time to show the line's buttons.
-    if (TOUCH) st.addEventListener('click', () => {
-      const on = !li.classList.contains('show-acts');
-      daysEl.querySelectorAll('.line.show-acts').forEach((x) => x.classList.remove('show-acts'));
-      li.classList.toggle('show-acts', on);
-    });
+    // Touch screens have no hover: hold a note (or tap its time) to show its buttons.
+    if (TOUCH) {
+      st.addEventListener('click', () => showActs(li, !li.classList.contains('show-acts')));
+      let holdT = null, sx = 0, sy = 0;
+      const cancel = () => clearTimeout(holdT);
+      li.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' || e.target.closest('.acts') || e.target.isContentEditable) return;
+        sx = e.clientX; sy = e.clientY; cancel();
+        holdT = setTimeout(() => {
+          holdUntil = Infinity; // the tap that ends the hold mustn't press a button or start editing
+          showActs(li, true);
+          try { if (navigator.vibrate) navigator.vibrate(12); } catch (_) {}
+        }, 450);
+      });
+      li.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) cancel(); });
+      li.addEventListener('pointerup', cancel);
+      li.addEventListener('pointercancel', cancel);
+      li.addEventListener('contextmenu', (e) => { if (!e.target.isContentEditable) e.preventDefault(); });
+    }
     li.append(st, body, acts);
     return li;
   }
+
+  function showActs(li, on) {
+    daysEl.querySelectorAll('.line.show-acts').forEach((x) => x.classList.remove('show-acts'));
+    li.classList.toggle('show-acts', on);
+  }
+  // Lifting the finger after a hold: swallow the click it makes.
+  let holdUntil = 0;
+  if (TOUCH) {
+    const release = () => { if (holdUntil === Infinity) holdUntil = Date.now() + 500; };
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+    document.addEventListener('click', (e) => { if (Date.now() < holdUntil) { e.preventDefault(); e.stopPropagation(); holdUntil = 0; } }, true);
+  }
+  // Tapping anywhere else hides a note's buttons again.
+  if (TOUCH) document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest || e.target.closest('.line.show-acts') || e.target.closest('.colmenu')) return;
+    daysEl.querySelectorAll('.line.show-acts').forEach((x) => x.classList.remove('show-acts'));
+  }, true);
 
   function emptyState(title, text) {
     const e = el('div', 'empty');
@@ -338,7 +381,7 @@
           shown++;
           daysEl.append(dayBlock(k, dl));
         }
-        if (!shown) daysEl.append(query ? emptyState('No matches', 'No starred notes match “' + query + '”.') : emptyState('No starred notes yet', (TOUCH ? 'Tap a note’s time' : 'Hover a note') + ' and click the yellow ★ to star it. Starred notes show up here.'));
+        if (!shown) daysEl.append(query ? emptyState('No matches', 'No starred notes match “' + query + '”.') : emptyState('No starred notes yet', (TOUCH ? 'Hold a note' : 'Hover a note') + ' and click the yellow ★ to star it. Starred notes show up here.'));
       } else if (!keys.length) {
         daysEl.append(emptyState('Start today’s page', 'Type a note below and press Enter. Today’s date goes at the top of the page and every line gets the time you wrote it.'));
       } else {
@@ -825,7 +868,7 @@
   document.querySelectorAll('.zoom [data-zoom]').forEach((b) => b.addEventListener('click', async () => paintZoom(await api.windows.zoom(Number(b.dataset.zoom)))));
   api.windows.onZoom(paintZoom);
   api.windows.zoom(null).then(paintZoom);
-  if (WEB) $('zoomHint').textContent = 'Zoom out to fit more on the screen.';
+  if (WEB) $('zoomHint').textContent = 'Zoom out to fit more on the screen. A folding phone keeps one zoom for the outside screen and another for when it’s open.';
   if (VIEW === 'note') applySticky();
 
   $('colorsBtn').addEventListener('click', () => {
@@ -911,7 +954,22 @@
   addEventListener('scroll', closeColMenu, true);
 
   // ---------- header controls ----------
-  $('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
+  $('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); paintSearchBtn(); });
+  // Phones: search is a magnifying glass; tapping it opens the search box under the top bar.
+  function paintSearchBtn() {
+    const open = document.body.classList.contains('searching');
+    $('searchBtn').setAttribute('aria-expanded', String(open));
+    $('searchBtn').setAttribute('aria-pressed', String(open || !!query));
+  }
+  function openSearch(on) {
+    document.body.classList.toggle('searching', on);
+    if (on) $('search').focus();
+    else if (query) { $('search').value = ''; query = ''; render(); }
+    paintSearchBtn();
+  }
+  $('searchBtn').addEventListener('click', () => openSearch(!document.body.classList.contains('searching')));
+  $('search').addEventListener('blur', () => { if (!$('search').value.trim()) setTimeout(() => { if (document.activeElement !== $('search') && !$('search').value.trim()) openSearch(false); }, 150); });
+  $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') openSearch(false); });
   api.ui.onFind(() => { $('search').focus(); $('search').select(); });
   function paintFmt() {
     $('fmt').textContent = use24 ? '24h' : '12h';
@@ -944,6 +1002,12 @@
   function paintNames() {
     const all = cols.map((c) => c.name).join(' | ');
     $('cols').textContent = all.length <= 26 ? all : cols.length + ' columns';
+    $('cols').setAttribute('aria-label', 'Columns: ' + cols.map((c) => c.name).join(', '));
+    // Phones show a small columns picture instead of the names.
+    const ico = el('span', 'cols-ico'); ico.setAttribute('aria-hidden', 'true');
+    ico.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17"><rect x="3" y="4.5" width="7.5" height="15" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="13.5" y="4.5" width="7.5" height="15" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>';
+    const txt = el('span', 'cols-txt', $('cols').textContent);
+    $('cols').textContent = ''; $('cols').append(ico, txt);
     $('entry').placeholder = sideBySide() ? 'Add to ' + cols[0].name + '…' : 'Write a note…';
     $('entry').setAttribute('aria-label', 'New line in ' + cols[0].name);
     paintColList();
@@ -1080,7 +1144,7 @@
     api.updates.onChange(onUpdate);
     await refresh();
     document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
-    if (VIEW === 'all' || VIEW === 'today') entry.focus();
+    if ((VIEW === 'all' || VIEW === 'today') && !TOUCH) entry.focus(); // on a phone, don't pop up the keyboard
 
     api.notes.onChange(refresh);
     api.notes.onDayChange((k) => { today = k; setTitle(); render(); });

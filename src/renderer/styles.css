@@ -375,3 +375,8 @@ dialog.settings { width: min(520px, calc(100vw - 32px)); height: min(660px, calc
 .colmenu-item { font: inherit; font-size: 13px; text-align: left; background: none; border: 0; border-radius: 5px; padding: 6px 10px; color: var(--colc, var(--ink)); cursor: pointer; }
 .colmenu-item:hover, .colmenu-item:focus-visible { background: var(--colc-soft, var(--accent-soft)); outline: none; }
 body.two .wrap { max-width: max(1180px, calc(var(--ncols, 2) * 420px)); }
+
+/* Search button and column picture: phones only (see web.css). */
+.searchbtn, .cols-ico { display: none; }
+.searchbtn { place-items: center; padding: 6px 8px; }
+.searchbtn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
