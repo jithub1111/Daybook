@@ -972,7 +972,6 @@
   $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') openSearch(false); });
   api.ui.onFind(() => { $('search').focus(); $('search').select(); });
   function paintFmt() {
-    $('fmt').textContent = use24 ? '24h' : '12h';
     document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.fmt === '24') === use24)));
   }
   function setFmt(on24) {
@@ -980,7 +979,6 @@
     try { localStorage.setItem(PREF_KEY, use24 ? '24' : '12'); } catch (_) {}
     paintFmt(); tick(); render();
   }
-  $('fmt').addEventListener('click', () => setFmt(!use24));
   document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.addEventListener('click', () => setFmt(b.dataset.fmt === '24')));
   window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
   const sideBySide = () => twoCols && cols.length > 1;

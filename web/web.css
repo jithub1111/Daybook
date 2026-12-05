@@ -45,7 +45,6 @@ body.web .wrap { padding-left: max(16px, env(safe-area-inset-left)); padding-rig
   body.web #cols .cols-ico { display: inline-grid; }
   body.web #cols .cols-txt { display: none; }
   body.web .gear { padding: 6px 8px; }
-  body.web #fmt { padding: 6px 8px; }
   body.web main .wrap { padding-inline: 8px; padding-block: 10px 14px; }
   body.web .day { border-radius: 10px; }
   body.web .day-head { padding: 12px 12px 8px; flex-wrap: wrap; row-gap: 2px; }

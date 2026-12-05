@@ -82,7 +82,7 @@ body.sticky { --note: #fff4b8; --note-ink: #2b2614; --note-muted: #75693d; backg
 @media (prefers-color-scheme: dark) { body.sticky { --note: #3a3417; --note-ink: #f5ecc2; --note-muted: #b9ab72; } }
 body.sticky header.top { background: var(--note); border-bottom-color: color-mix(in srgb, var(--note-ink) 12%, transparent); -webkit-app-region: drag; }
 body.sticky header.top button, body.sticky header.top input { -webkit-app-region: no-drag; }
-body.sticky .brand, body.sticky .chip, body.sticky .search, body.sticky #fmt, body.sticky #cols, body.sticky #dock { display: none; }
+body.sticky .brand, body.sticky .chip, body.sticky .search, body.sticky #cols, body.sticky #dock { display: none; }
 body.sticky .bar { padding-block: 6px; justify-content: flex-end; }
 body.sticky .btn { background: transparent; border-color: color-mix(in srgb, var(--note-ink) 20%, transparent); color: var(--note-ink); font-size: 12px; padding: 3px 9px; }
 body.sticky .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--note-ink) 12%, transparent); color: var(--note-ink); border-color: transparent; }
