@@ -342,3 +342,21 @@ dialog.settings { width: min(520px, calc(100vw - 32px)); height: min(660px, calc
 .tabs .tab-starred .star-inline { font-size: 12px; }
 .starbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 760px; margin: 12px auto 0; padding: 0 16px; }
 .starbar-title { font-family: var(--display); font-size: 24px; }
+
+/* Saved styles (Settings → Style) */
+.saved-styles { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; }
+.saved-styles .lbl { font-size: 13px; font-weight: 600; }
+.saved-styles #savedEmpty { margin: 0; }
+.saved-item { position: relative; display: inline-flex; }
+.saved-item .swatch .chip-c { position: relative; overflow: hidden; }
+.saved-item .swatch .chip-c .acc { position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255,255,255,.7); }
+.saved-item .sw-name { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-del { position: absolute; top: -4px; right: -2px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--rule); background: var(--sheet); color: var(--muted); font: inherit; font-size: 12px; line-height: 1; padding: 0; cursor: pointer; display: grid; place-items: center; opacity: 0; transition: opacity .12s; }
+.saved-item:hover .saved-del, .saved-del:focus-visible { opacity: 1; }
+.saved-del:hover { color: #d93025; border-color: #d93025; }
+@media (hover: none) { .saved-del { opacity: 1; } }
+.saverow { display: flex; gap: 8px; }
+.saverow input { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); color: var(--ink); flex: 1 1 auto; min-width: 0; }
+.saved-note { margin: 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.saved-note[hidden] { display: none; }
+.saved-note .linkbtn { font-size: 12px; color: var(--accent); }

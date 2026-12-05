@@ -100,6 +100,16 @@
 
     <section class="tabpanel" data-panel="style" role="tabpanel">
       <p class="muted">Colors and font apply to every Daybook window on this computer. Sticky notes have their own: open a sticky and click the gear.</p>
+      <div class="saved-styles">
+        <span class="lbl">Saved styles</span>
+        <div class="swatches" id="savedSwatches"></div>
+        <p class="muted" id="savedEmpty">None yet. Pick colors and a font, then name them and save them here to switch back any time.</p>
+        <div class="saverow">
+          <input type="text" id="styleName" maxlength="24" placeholder="Name this style" autocomplete="off" spellcheck="false">
+          <button class="btn" type="button" id="saveStyle">Save this style</button>
+        </div>
+        <p class="saved-note" id="savedNote" hidden></p>
+      </div>
       <div class="swatches big" id="appSwatches"></div>
       <div class="custom">
         <label>App background <input type="color" id="appBg"></label>

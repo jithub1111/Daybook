@@ -700,6 +700,7 @@
     $('appBg').value = theme.bg || toHex(cs.getPropertyValue('--bg'));
     $('appFg').value = theme.fg || toHex(cs.getPropertyValue('--ink'));
     $('appSheet').value = theme.sheet || resolved('--sheet');
+    paintSaved();
   }
   // The color a token actually shows as (tokens can be mixes), as #rrggbb.
   function resolved(token) {
@@ -718,6 +719,63 @@
   $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, sheet: null, font: null, accent: null }));
   window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('settingsDialog').open) paintColorsDialog(); } });
   loadTheme(); applyTheme();
+
+  // Saved styles: name the current colors + font and switch back to them any time (saved per computer).
+  const SAVED_KEY = 'daybook.savedStyles';
+  const STYLE_FIELDS = ['bg', 'fg', 'sheet', 'font', 'accent'];
+  function pickStyle(t) {
+    const o = {};
+    for (const k of STYLE_FIELDS) { let v = t && t[k] ? String(t[k]) : null; if (v && k !== 'font') v = v.toLowerCase(); o[k] = v; }
+    if (o.font === 'IBM Plex Sans') o.font = null;
+    if (!o.bg || !o.fg) { o.bg = null; o.fg = null; } // colors only count as a pair
+    return o;
+  }
+  const sameStyle = (a, b) => { a = pickStyle(a); b = pickStyle(b); return STYLE_FIELDS.every((k) => a[k] === b[k]); };
+  function loadSaved() {
+    try { const v = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => x && x.name && x.style) : []; } catch (_) { return []; }
+  }
+  function storeSaved(list) { try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch (_) {} paintSaved(); }
+  let savedNoteT = null;
+  function savedNote(msg, undo) {
+    const n = $('savedNote'); n.textContent = msg; n.hidden = false;
+    if (undo) { const b = el('button', 'linkbtn undo', 'Undo'); b.type = 'button'; b.addEventListener('click', () => { undo(); n.hidden = true; }); n.append(b); }
+    clearTimeout(savedNoteT); savedNoteT = setTimeout(() => { n.hidden = true; }, undo ? 8000 : 2500);
+  }
+  function paintSaved() {
+    const list = loadSaved(), box = $('savedSwatches'); box.textContent = '';
+    $('savedEmpty').hidden = list.length > 0;
+    list.forEach((s, i) => {
+      const st = pickStyle(s.style);
+      const b = swatch({ name: s.name, bg: st.bg, fg: st.fg }, sameStyle(st, theme), () => { saveTheme({ ...theme, ...st }); savedNote('Using “' + s.name + '”.'); });
+      b.title = 'Use “' + s.name + '”';
+      const chip = b.querySelector('.chip-c');
+      if (st.font) chip.style.fontFamily = fontStack(st.font);
+      if (st.sheet && !st.bg) { chip.classList.remove('default'); chip.style.background = st.sheet; chip.style.color = 'var(--ink)'; }
+      if (st.accent) { const d = el('span', 'acc'); d.style.background = st.accent; chip.append(d); }
+      const del = el('button', 'saved-del', '×'); del.type = 'button';
+      del.title = 'Delete “' + s.name + '”'; del.setAttribute('aria-label', 'Delete saved style ' + s.name);
+      del.addEventListener('click', () => {
+        const now = loadSaved(), at = now.findIndex((x) => x.name === s.name);
+        if (at < 0) return;
+        const [gone] = now.splice(at, 1); storeSaved(now);
+        savedNote('Deleted “' + gone.name + '”.', () => { const l = loadSaved(); if (!l.some((x) => x.name === gone.name)) { l.splice(Math.min(at, l.length), 0, gone); storeSaved(l); } });
+      });
+      const wrap = el('span', 'saved-item'); wrap.append(b, del); box.append(wrap);
+    });
+  }
+  function saveCurrentStyle() {
+    const list = loadSaved(), input = $('styleName');
+    let name = input.value.trim().replace(/\s+/g, ' ').slice(0, 24);
+    if (!name) { let n = list.length + 1; while (list.some((x) => x.name.toLowerCase() === ('style ' + n))) n++; name = 'Style ' + n; }
+    const style = pickStyle(theme);
+    const at = list.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (at >= 0) { list[at] = { name: list[at].name, style }; storeSaved(list); savedNote('Updated “' + list[at].name + '”.'); }
+    else { list.push({ name, style }); storeSaved(list); savedNote('Saved “' + name + '”.'); }
+    input.value = '';
+  }
+  $('saveStyle').addEventListener('click', saveCurrentStyle);
+  $('styleName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveCurrentStyle(); } });
+  window.addEventListener('storage', (e) => { if (e.key === SAVED_KEY && $('settingsDialog').open) paintSaved(); });
 
   // Sticky note colors: each sticky keeps its own, saved with the window.
   let stickyStyle = { bg: params.get('bg') || STICKY_PRESETS[0].bg, fg: params.get('fg') || STICKY_PRESETS[0].fg, font: params.get('font') || null };
