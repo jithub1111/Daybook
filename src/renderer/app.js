@@ -481,13 +481,17 @@
     }
     sel.value = current || 'IBM Plex Sans';
   }
-  let theme = { bg: null, fg: null };
+  let theme = { bg: null, fg: null, sheet: null };
   function loadTheme() { try { theme = { bg: null, fg: null, ...JSON.parse(localStorage.getItem(THEME_KEY) || '{}') }; } catch (_) { theme = { bg: null, fg: null }; } }
   function applyTheme() {
     const r = document.documentElement.style;
     const props = ['--bg', '--sheet', '--ink', '--muted', '--rule', '--accent-soft', '--trade-soft', 'color-scheme'];
     if (theme.font && theme.font !== 'IBM Plex Sans') r.setProperty('--body', fontStack(theme.font)); else r.removeProperty('--body');
-    if (!theme.bg || !theme.fg) { props.forEach((p) => r.removeProperty(p)); return; }
+    if (!theme.bg || !theme.fg) {
+      props.forEach((p) => r.removeProperty(p));
+      if (theme.sheet) r.setProperty('--sheet', theme.sheet);
+      return;
+    }
     r.setProperty('--bg', theme.bg);
     r.setProperty('--ink', theme.fg);
     if (isDark(theme.bg)) r.setProperty('--sheet', 'color-mix(in srgb, ' + theme.bg + ' 92%, #ffffff)');
@@ -497,6 +501,8 @@
     r.setProperty('--accent-soft', 'color-mix(in srgb, var(--accent) 18%, ' + theme.bg + ')');
     r.setProperty('--trade-soft', 'color-mix(in srgb, var(--trade) 18%, ' + theme.bg + ')');
     r.setProperty('color-scheme', isDark(theme.bg) ? 'dark' : 'light');
+    // Text background: the cards the notes sit on and the writing boxes.
+    if (theme.sheet) r.setProperty('--sheet', theme.sheet);
   }
   function saveTheme(t) {
     theme = t;
@@ -516,16 +522,26 @@
   const cs = getComputedStyle(document.documentElement);
   function paintColorsDialog() {
     const box = $('appSwatches'); box.textContent = '';
-    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg, () => saveTheme({ ...theme, bg: p.bg, fg: p.fg })));
+    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg, () => saveTheme({ ...theme, bg: p.bg, fg: p.fg, sheet: null })));
     fillFonts($('appFont'), theme.font);
     $('appBg').value = theme.bg || toHex(cs.getPropertyValue('--bg'));
     $('appFg').value = theme.fg || toHex(cs.getPropertyValue('--ink'));
+    $('appSheet').value = theme.sheet || resolved('--sheet');
   }
+  // The color a token actually shows as (tokens can be mixes), as #rrggbb.
+  function resolved(token) {
+    const p = el('span'); p.style.background = 'var(' + token + ')'; p.hidden = false; p.style.position = 'absolute'; document.body.append(p);
+    const c = getComputedStyle(p).backgroundColor; p.remove();
+    let m = (c.match(/[\d.]+/g) || ['255', '255', '255']).map(Number);
+    if (c.startsWith('color(')) m = m.map((n) => n * 255); // color-mix results come back as color(srgb r g b) with 0 to 1 values
+    return '#' + m.slice(0, 3).map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')).join('');
+  }
+  $('appSheet').addEventListener('input', (e) => saveTheme({ ...theme, sheet: e.target.value }));
   function toHex(c) { c = c.trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff'; }
   $('appFont').addEventListener('change', (e) => saveTheme({ ...theme, font: e.target.value }));
   $('appBg').addEventListener('input', (e) => saveTheme({ ...theme, bg: e.target.value, fg: theme.fg || toHex(cs.getPropertyValue('--ink')) }));
   $('appFg').addEventListener('input', (e) => saveTheme({ ...theme, bg: theme.bg || toHex(cs.getPropertyValue('--bg')), fg: e.target.value }));
-  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, font: null }));
+  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, sheet: null, font: null }));
   window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('colorsDialog').open) paintColorsDialog(); } });
   loadTheme(); applyTheme();
 
