@@ -444,6 +444,111 @@
   api.app.onSettings(paintSettings);
   api.ui.onShowUpdate(() => { paintDialog(); $('accountDialog').showModal(); });
 
+  // ---------- colors ----------
+  // App colors: a background and a text color for every window (saved per computer).
+  // The other colors (cards, lines, faint text) are mixed from those two so everything stays readable.
+  const THEME_KEY = 'daybook.theme';
+  const APP_PRESETS = [
+    { name: 'Default', bg: null, fg: null },
+    { name: 'Paper', bg: '#f7f3ea', fg: '#2b2620' },
+    { name: 'Mint', bg: '#e9f4ee', fg: '#14281f' },
+    { name: 'Slate', bg: '#1e2530', fg: '#d9e0ea' },
+    { name: 'Night', bg: '#0e1013', fg: '#e8e8e8' },
+    { name: 'Navy', bg: '#0f1b2d', fg: '#e3ecf7' },
+    { name: 'Black', bg: '#000000', fg: '#f2f2f2' },
+  ];
+  const STICKY_PRESETS = [
+    { name: 'Yellow', bg: '#fff4b8', fg: '#2b2614' },
+    { name: 'Pink', bg: '#ffd6e5', fg: '#3a1626' },
+    { name: 'Blue', bg: '#d6ecff', fg: '#10283d' },
+    { name: 'Green', bg: '#d9f5d6', fg: '#173315' },
+    { name: 'Purple', bg: '#e8dcff', fg: '#2a1b45' },
+    { name: 'Orange', bg: '#ffe0c2', fg: '#3d2210' },
+    { name: 'Graphite', bg: '#2b2f36', fg: '#eef0f3' },
+  ];
+  const isDark = (hex) => {
+    const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
+  };
+  let theme = { bg: null, fg: null };
+  function loadTheme() { try { theme = { bg: null, fg: null, ...JSON.parse(localStorage.getItem(THEME_KEY) || '{}') }; } catch (_) { theme = { bg: null, fg: null }; } }
+  function applyTheme() {
+    const r = document.documentElement.style;
+    const props = ['--bg', '--sheet', '--ink', '--muted', '--rule', '--accent-soft', '--trade-soft', 'color-scheme'];
+    if (!theme.bg || !theme.fg) { props.forEach((p) => r.removeProperty(p)); return; }
+    r.setProperty('--bg', theme.bg);
+    r.setProperty('--ink', theme.fg);
+    if (isDark(theme.bg)) r.setProperty('--sheet', 'color-mix(in srgb, ' + theme.bg + ' 92%, #ffffff)');
+    else r.setProperty('--sheet', 'color-mix(in srgb, ' + theme.bg + ' 40%, #ffffff)');
+    r.setProperty('--muted', 'color-mix(in srgb, ' + theme.fg + ' 62%, ' + theme.bg + ')');
+    r.setProperty('--rule', 'color-mix(in srgb, ' + theme.fg + ' 16%, ' + theme.bg + ')');
+    r.setProperty('--accent-soft', 'color-mix(in srgb, var(--accent) 18%, ' + theme.bg + ')');
+    r.setProperty('--trade-soft', 'color-mix(in srgb, var(--trade) 18%, ' + theme.bg + ')');
+    r.setProperty('color-scheme', isDark(theme.bg) ? 'dark' : 'light');
+  }
+  function saveTheme(t) {
+    theme = t;
+    try { localStorage.setItem(THEME_KEY, JSON.stringify(theme)); } catch (_) {}
+    applyTheme(); paintColorsDialog();
+  }
+  function swatch(p, current, onPick) {
+    const b = el('button', 'swatch'); b.type = 'button'; b.title = p.name;
+    b.setAttribute('aria-label', p.name);
+    b.setAttribute('aria-pressed', String(current));
+    const chip = el('span', 'chip-c');
+    if (p.bg) { chip.style.background = p.bg; chip.style.color = p.fg; chip.textContent = 'Aa'; } else { chip.classList.add('default'); chip.textContent = 'Aa'; }
+    b.append(chip, el('span', 'sw-name', p.name));
+    b.addEventListener('click', onPick);
+    return b;
+  }
+  const cs = getComputedStyle(document.documentElement);
+  function paintColorsDialog() {
+    const box = $('appSwatches'); box.textContent = '';
+    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg, () => saveTheme({ bg: p.bg, fg: p.fg })));
+    $('appBg').value = theme.bg || toHex(cs.getPropertyValue('--bg'));
+    $('appFg').value = theme.fg || toHex(cs.getPropertyValue('--ink'));
+  }
+  function toHex(c) { c = c.trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff'; }
+  $('appBg').addEventListener('input', (e) => saveTheme({ bg: e.target.value, fg: theme.fg || toHex(cs.getPropertyValue('--ink')) }));
+  $('appFg').addEventListener('input', (e) => saveTheme({ bg: theme.bg || toHex(cs.getPropertyValue('--bg')), fg: e.target.value }));
+  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null }));
+  window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('colorsDialog').open) paintColorsDialog(); } });
+  loadTheme(); applyTheme();
+
+  // Sticky note colors: each sticky keeps its own, saved with the window.
+  let stickyStyle = { bg: params.get('bg') || STICKY_PRESETS[0].bg, fg: params.get('fg') || STICKY_PRESETS[0].fg };
+  function applySticky() {
+    document.body.style.setProperty('--note', stickyStyle.bg);
+    document.body.style.setProperty('--note-ink', stickyStyle.fg);
+    document.body.style.setProperty('--note-muted', 'color-mix(in srgb, ' + stickyStyle.fg + ' 65%, ' + stickyStyle.bg + ')');
+    $('stBg').value = stickyStyle.bg; $('stFg').value = stickyStyle.fg;
+    const box = $('stickySwatches'); box.textContent = '';
+    for (const p of STICKY_PRESETS) box.append(swatch(p, p.bg === stickyStyle.bg && p.fg === stickyStyle.fg, () => setSticky({ bg: p.bg, fg: p.fg })));
+  }
+  function setSticky(s) { stickyStyle = s; applySticky(); api.windows.setStyle(s); }
+  $('stBg').addEventListener('input', (e) => setSticky({ ...stickyStyle, bg: e.target.value }));
+  $('stFg').addEventListener('input', (e) => setSticky({ ...stickyStyle, fg: e.target.value }));
+  if (VIEW === 'note') applySticky();
+
+  $('colorsBtn').addEventListener('click', () => {
+    if (VIEW === 'note') { const bar = $('stickyColors'); bar.hidden = !bar.hidden; $('colorsBtn').setAttribute('aria-pressed', String(!bar.hidden)); return; }
+    paintColorsDialog(); $('colorsDialog').showModal();
+  });
+  if (VIEW === 'note') $('colorsBtn').textContent = 'Color';
+
+  // See-through slider, for this window only.
+  function wireOpacity(slider, pct) {
+    let t = null;
+    const show = (v) => { slider.value = String(Math.round(v * 100)); pct.textContent = Math.round(v * 100) + '%'; };
+    api.windows.opacity(null).then(show);
+    slider.addEventListener('input', () => {
+      const v = Number(slider.value) / 100; pct.textContent = slider.value + '%';
+      clearTimeout(t); t = setTimeout(() => api.windows.opacity(v), 30);
+    });
+  }
+  wireOpacity($('stOpacity'), $('stOpacityPct'));
+  wireOpacity($('winOpacity'), $('winOpacityPct'));
+
   // ---------- composer: one writing box per column, each stamps its line with the current time ----------
   for (const form of document.querySelectorAll('form.compose')) {
     const ta = form.querySelector('textarea'), add = form.querySelector('.add');
@@ -494,9 +599,15 @@
   $('newWin').addEventListener('click', () => api.windows.newMain());
   $('closeWin').addEventListener('click', () => api.windows.close());
   $('dock').addEventListener('click', () => api.windows.dock());
+  // The button says what the window is doing now: "Pinned" (stays on top) or "Pin" (click to keep on top).
+  function paintPin(on) {
+    $('pin').setAttribute('aria-pressed', String(on));
+    $('pin').textContent = on ? 'Pinned' : 'Pin';
+    $('pin').title = on ? 'On top of other windows. Click to stop keeping it on top.' : 'Keep this window on top of other windows';
+  }
   $('pin').addEventListener('click', async () => {
     const on = await api.windows.pin($('pin').getAttribute('aria-pressed') !== 'true');
-    $('pin').setAttribute('aria-pressed', String(on));
+    paintPin(on);
     toast(on ? 'Pinned on top' : 'Unpinned');
   });
 
@@ -506,7 +617,7 @@
   (async function start() {
     today = await api.notes.today();
     setTitle(); paintFmt(); paintCols(); paintNames(); tick(); setInterval(tick, 10000);
-    if (POPOUT) $('pin').setAttribute('aria-pressed', String(await api.windows.isPinned()));
+    if (POPOUT) paintPin(await api.windows.isPinned());
     syncStatus = await api.sync.status(); paintChip();
     paintSettings(await api.app.settings());
     version = await api.app.version(); upd = await api.updates.status(); paintUpdate();

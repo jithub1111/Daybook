@@ -95,7 +95,11 @@ function cleanSpec(spec) {
   const view = ['all', 'today', 'day', 'note'].includes(spec && spec.view) ? spec.view : 'today';
   if (view === 'day' && !/^\d{4}-\d{2}-\d{2}$/.test(spec.day || '')) return { view: 'today' };
   if (view === 'note' && !spec.note) return null;
-  return { view, ...(view === 'day' ? { day: spec.day } : {}), ...(view === 'note' ? { note: String(spec.note) } : {}) };
+  const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null);
+  const style = view === 'note' && spec.style && hex(spec.style.bg) && hex(spec.style.fg) ? { style: { bg: spec.style.bg, fg: spec.style.fg } } : {};
+  const op = Number(spec.opacity);
+  const opacity = Number.isFinite(op) && op >= 0.2 && op < 1 ? { opacity: Math.round(op * 100) / 100 } : {};
+  return { ...opacity, view, ...(view === 'day' ? { day: spec.day } : {}), ...(view === 'note' ? { note: String(spec.note) } : {}), ...style };
 }
 const mainWindows = () => [...wins.values()].filter((w) => w.spec.view === 'all' && !w.win.isDestroyed()).map((w) => w.win);
 
@@ -117,7 +121,10 @@ function openWindow(spec, at, from) {
   lockDown(win);
   const id = win.webContents.id;
   wins.set(id, { win, spec: clean });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...clean, popout: clean.view === 'all' ? '0' : '1' } });
+  const { style, opacity, ...q } = clean;
+  if (onTop) win.setAlwaysOnTop(true, 'floating');
+  if (clean.opacity) win.setOpacity(clean.opacity);
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...q, ...(style ? { bg: style.bg, fg: style.fg } : {}), popout: clean.view === 'all' ? '0' : '1' } });
   win.on('resize', saveLayout);
   win.on('move', saveLayout);
   if (clean.view === 'all') win.on('close', () => { if (mainWindows().length === 1) writeLayout(); });
@@ -193,7 +200,32 @@ function registerIpc() {
   ipcMain.handle('win:newMain', (e) => { openWindow({ view: 'all' }, null, sender(e)); });
   ipcMain.handle('win:close', (e) => { const w = sender(e); if (w) w.close(); });
   ipcMain.handle('win:dock', (e) => { const w = sender(e); if (mainWindows().includes(w)) return; focusMain(); if (w) w.close(); });
-  ipcMain.handle('win:pin', (e, on) => { const w = sender(e); if (!w) return false; w.setAlwaysOnTop(!!on); saveLayout(); return w.isAlwaysOnTop(); });
+  // See-through: 1 is solid, lower lets what's behind the window show through. Saved with the window.
+  ipcMain.handle('win:opacity', (e, v) => {
+    const w = wins.get(e.sender.id); if (!w) return 1;
+    if (v != null) {
+      const o = Math.min(1, Math.max(0.2, Number(v) || 1));
+      w.win.setOpacity(o);
+      const { opacity, ...rest } = w.spec;
+      w.spec = o < 1 ? { ...rest, opacity: Math.round(o * 100) / 100 } : rest;
+      saveLayout();
+    }
+    return w.win.getOpacity();
+  });
+  ipcMain.handle('win:setStyle', (e, style) => {
+    const w = wins.get(e.sender.id); if (!w) return false;
+    const c = cleanSpec({ ...w.spec, style });
+    if (c) { w.spec = c; saveLayout(); }
+    return true;
+  });
+  // Pinning or unpinning never sends the window behind others: it stays in front and keeps focus.
+  ipcMain.handle('win:pin', (e, on) => {
+    const w = sender(e); if (!w) return false;
+    if (on) w.setAlwaysOnTop(true, 'floating'); else w.setAlwaysOnTop(false);
+    w.moveTop(); w.focus();
+    saveLayout();
+    return w.isAlwaysOnTop();
+  });
   ipcMain.handle('win:isPinned', (e) => { const w = sender(e); return !!w && w.isAlwaysOnTop(); });
   ipcMain.handle('win:bounds', (e) => { const w = sender(e); return w ? w.getBounds() : null; });
 
