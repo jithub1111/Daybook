@@ -104,6 +104,18 @@
   </form>
 </dialog>
 
+<dialog id="updDialog" aria-labelledby="updTitle">
+  <form method="dialog" class="dlg">
+    <h2 id="updTitle">Update Daybook?</h2>
+    <p id="updText">Do you want to update and restart Daybook?</p>
+    <p class="muted">Your notes are saved. Daybook closes for a few seconds and reopens your windows where they were.</p>
+    <div class="dlg-actions">
+      <button class="btn" type="submit" value="later">Not now</button>
+      <button class="btn primary" type="button" id="updGo">Update and restart</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>

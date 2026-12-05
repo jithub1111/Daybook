@@ -428,7 +428,14 @@
     c.hidden = !upd.enabled || upd.state === 'downloading' || upd.state === 'checking';
     c.textContent = upd.state === 'ready' ? 'Restart now' : 'Check for updates';
   }
-  $('update').addEventListener('click', () => { if (upd && upd.state === 'ready') api.updates.install(); });
+  // The red Update badge asks first, then restarts on the new version.
+  $('update').addEventListener('click', () => {
+    if (!upd || upd.state !== 'ready') return;
+    $('updText').textContent = 'Do you want to update to version ' + upd.version + ' and restart Daybook?';
+    $('updDialog').showModal();
+    $('updGo').focus();
+  });
+  $('updGo').addEventListener('click', () => { $('updGo').disabled = true; $('updGo').textContent = 'Restarting…'; api.updates.install(); });
   $('checkUpd').addEventListener('click', async () => {
     if (upd && upd.state === 'ready') { api.updates.install(); return; }
     upd = await api.updates.check(); paintUpdate();
