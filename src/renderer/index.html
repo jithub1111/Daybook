@@ -95,6 +95,14 @@
         <label>First column <input id="nameNotes" maxlength="24" autocomplete="off"></label>
         <label>Second column <input id="nameTrades" maxlength="24" autocomplete="off"></label>
       </div>
+      <div class="setrow"><span class="lbl">Zoom</span>
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button class="btn" type="button" data-zoom="-1" aria-label="Zoom out">−</button>
+          <button class="btn zval" type="button" data-zoom="0" title="Back to 100%">100%</button>
+          <button class="btn" type="button" data-zoom="1" aria-label="Zoom in">+</button>
+        </div>
+        <span class="muted small" id="zoomHint">This window. Ctrl+− and Ctrl+= work too.</span>
+      </div>
       <label class="opt" id="startOpt" hidden><input type="checkbox" id="startAtLogin"> Start Daybook when this computer starts, so your windows and sticky notes come back after a restart</label>
     </section>
 

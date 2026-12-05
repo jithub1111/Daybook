@@ -33,7 +33,7 @@ copy(path.join(R, 'styles.css'), 'styles.css');
 for (const f of fs.readdirSync(path.join(R, 'fonts'))) copy(path.join(R, 'fonts', f), 'fonts/' + f);
 copy(path.join(root, 'src', 'shared', 'notes-core.js'), 'notes-core.js');
 const W = path.join(root, 'web');
-for (const f of ['daybook-web.js', 'web.css', 'manifest.webmanifest']) copy(path.join(W, f), f);
+for (const f of ['daybook-web.js', 'viewport.js', 'web.css', 'manifest.webmanifest']) copy(path.join(W, f), f);
 for (const f of fs.readdirSync(path.join(W, 'icons'))) copy(path.join(W, 'icons', f), 'icons/' + f);
 fs.writeFileSync(path.join(out, 'config.js'), 'window.DAYBOOK_WEB = ' + JSON.stringify({ version, clientId, redirectUri }) + ';\n');
 fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({ version }) + '\n');
@@ -43,7 +43,7 @@ fs.writeFileSync(path.join(out, '.nojekyll'), '');
 let html = fs.readFileSync(path.join(R, 'index.html'), 'utf8');
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.googleapis.com https://openidconnect.googleapis.com https://oauth2.googleapis.com";
 html = html.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="${csp}">`);
-html = html.replace(/<meta name="viewport" content="[^"]*">/, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">');
+html = html.replace(/<meta name="viewport" content="[^"]*">/, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">\n<script src="viewport.js"></script>');
 const head = [
   '<link rel="manifest" href="manifest.webmanifest">',
   '<meta name="theme-color" content="#eef1f4" media="(prefers-color-scheme: light)">',
@@ -58,7 +58,7 @@ const head = [
 ].join('\n');
 html = html.replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n' + head);
 html = html.replace('<script src="app.js"></script>', '<script src="config.js"></script>\n<script src="notes-core.js"></script>\n<script src="daybook-web.js"></script>\n<script src="app.js"></script>');
-if (!html.includes('daybook-web.js') || !html.includes('manifest.webmanifest')) throw new Error('index.html changed shape; update build-web.js');
+if (!html.includes('daybook-web.js') || !html.includes('manifest.webmanifest') || !html.includes('viewport.js')) throw new Error('index.html changed shape; update build-web.js');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 
 // Service worker with the list of files to keep on the phone.

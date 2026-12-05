@@ -324,7 +324,7 @@ dialog.settings { width: min(520px, calc(100vw - 32px)); height: min(660px, calc
 .tabpanel { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -24px; padding: 2px 24px; }
 .panel-title { font-size: 14px; font-weight: 600; margin: 0; }
 .dlg-actions.left { justify-content: flex-start; }
-.setrow { display: flex; align-items: center; gap: 12px; }
+.setrow { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .setrow .lbl { font-size: 13px; font-weight: 500; min-width: 3.5em; }
 .seg { display: inline-flex; }
 .seg button { font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer; margin-left: -1px; }
@@ -360,3 +360,4 @@ dialog.settings { width: min(520px, calc(100vw - 32px)); height: min(660px, calc
 .saved-note { margin: 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .saved-note[hidden] { display: none; }
 .saved-note .linkbtn { font-size: 12px; color: var(--accent); }
+.dlg .muted.small { font-size: 12px; }

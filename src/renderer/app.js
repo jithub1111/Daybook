@@ -799,6 +799,7 @@
   document.querySelectorAll('.zoom [data-zoom]').forEach((b) => b.addEventListener('click', async () => paintZoom(await api.windows.zoom(Number(b.dataset.zoom)))));
   api.windows.onZoom(paintZoom);
   api.windows.zoom(null).then(paintZoom);
+  if (WEB) $('zoomHint').textContent = 'Zoom out to fit more on the screen.';
   if (VIEW === 'note') applySticky();
 
   $('colorsBtn').addEventListener('click', () => {
