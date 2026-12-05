@@ -11,8 +11,7 @@ Notes with a date heading for every day and a time stamp on every line.
 - **Long lines:** hover a line that runs past two lines and click ▴ to shorten it to two lines; click the small ▾ at its end to open it again. This is remembered and synced.
 - **Style:** click **Style** in the top bar to pick a background color, text color and font for every window, and how see-through that window is. In a sticky note, click **Style** for that note's own colors, font, size and see-through level.
 - **Zoom:** use − / + in the top bar (or Ctrl+=, Ctrl+-, Ctrl+0, Ctrl+mouse wheel). Each window remembers its own zoom.
-- **Sticky notes:** have no system title bar, so the whole note is its own color; drag it by the top strip.
-- **Sticky notes (how):** hover a note and click ↗, or drag its time out of the window, to pop that one note out as a sticky note. It stays on top of other windows until you unpin it, and edits show everywhere. Daybook reopens all your windows where you left them, and starts with your computer (File → Start Daybook When Computer Starts), so sticky notes come back after a restart.
+- **Sticky notes:** hover a note and click ↗, or drag its time out of the window, to pop that one note out as a sticky note. It stays on top of other windows until you unpin it, and edits show everywhere. Sticky notes have no system title bar, so the whole note is its own color; drag one by its top strip. Daybook reopens all your windows where you left them, and starts with your computer (File → Start Daybook When Computer Starts), so sticky notes come back after a restart.
 - **Saving:** notes are saved on your computer in `notes.json` inside the app's data folder (File → Open Notes Folder):
   - Windows: `%APPDATA%\Daybook`
   - macOS: `~/Library/Application Support/Daybook`
