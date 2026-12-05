@@ -73,7 +73,7 @@
   function changed(source) {
     save().then(() => { if (bc) bc.postMessage('changed'); });
     notesEv.emit();
-    if (source === 'local') sync.schedule(2000);
+    if (source === 'local') sync.schedule(300); // up to Drive right away
   }
   if (bc) bc.onmessage = async () => { data = await loadData(); notesEv.emit(); };
   const done = (r) => { if (r === true) changed('local'); return r === 'same' ? true : r; };
@@ -243,7 +243,7 @@
     },
     async check() {
       if (!this.acc || this.running || document.visibilityState !== 'visible') return;
-      if (Date.now() - this.lastCheck < 4000) return;
+      if (Date.now() - this.lastCheck < 1500) return;
       this.lastCheck = Date.now();
       if (!this.tokenValid()) { if (!this.refreshQuietly()) this.waiting(); return; }
       try {
@@ -296,7 +296,7 @@
     if (!sync.tokenValid()) { if (!sync.refreshQuietly()) sync.waiting(); }
     else sync.syncNow().catch(() => {});
   });
-  setInterval(() => sync.check(), 30000);
+  setInterval(() => sync.check(), 3000); // a quick look every 3 seconds while Daybook is on screen (check() skips when hidden)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync.check(); });
   window.addEventListener('online', () => sync.check());
 

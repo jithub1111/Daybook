@@ -18,6 +18,7 @@ const DRIVE = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/drive.appdata'];
 const FILE_NAME = 'daybook-notes.json';
+const SEND_AFTER = 300; // ms after a change before it goes up to Drive
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -48,7 +49,7 @@ class GoogleSync extends EventEmitter {
     this.running = null;
     this.again = false;
     this.loadAccount();
-    store.on('change', (source) => { if (source === 'local') this.schedule(2000); });
+    store.on('change', (source) => { if (source === 'local') this.schedule(SEND_AFTER); });
   }
 
   // ----- status -----
@@ -270,22 +271,26 @@ class GoogleSync extends EventEmitter {
   }
 
   // ----- sync -----
-  // Like OneNote: local changes go up about 2 seconds after you make them, and Daybook looks for
-  // changes from your other computers every 30 seconds and whenever you click into a Daybook window.
-  // A look is one small request; notes are only downloaded when the Drive copy has actually changed.
+  // A new or changed note goes up to Drive right away (a third of a second later, so a burst of
+  // changes goes up together). Daybook looks for changes from your phone and other computers every
+  // 3 seconds while a Daybook window is on screen, every 30 seconds when they're all minimized or
+  // hidden, and whenever you click into a window. A look is one small request; notes are only
+  // downloaded when the Drive copy has actually changed.
   schedule(ms) {
     if (!this.account) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.syncNow().catch(() => {}), ms);
   }
-  startPolling(ms = 30000) {
+  startPolling({ fast = 3000, slow = 30000, onScreen = () => true } = {}) {
     clearInterval(this.poller);
-    this.poller = setInterval(() => this.check().catch(() => {}), ms);
+    this.poller = setInterval(() => {
+      if (onScreen() || !this.lastCheck || Date.now() - this.lastCheck >= slow - fast / 2) this.check().catch(() => {});
+    }, fast);
   }
   async check() {
     if (!this.account || this.running) return;
     const now = Date.now();
-    if (this.lastCheck && now - this.lastCheck < 4000) return;
+    if (this.lastCheck && now - this.lastCheck < 1500) return;
     this.lastCheck = now;
     const info = await this.remoteInfo();
     if (!info || info.modifiedTime !== this.remoteMod) await this.syncNow();

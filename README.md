@@ -18,7 +18,7 @@ Notes with a date heading for every day and a time stamp on every line.
   - Windows: `%APPDATA%\Daybook`
   - macOS: `~/Library/Application Support/Daybook`
   - Linux: `~/.config/Daybook`
-- **Google sync:** sign in with your Google (Gmail) account and notes also sync to a private Daybook folder in your Google Drive (the hidden "app data" folder; Daybook can't see your other files or email). Sign in on another computer to get the same notes. Edits merge line by line, and the newest edit wins. Like OneNote, changes go up about 2 seconds after you make them, and Daybook checks for changes from your other computers every 30 seconds and whenever you click into a Daybook window.
+- **Google sync:** sign in with your Google (Gmail) account and notes also sync to a private Daybook folder in your Google Drive (the hidden "app data" folder; Daybook can't see your other files or email). Sign in on another computer to get the same notes. Edits merge line by line, and the newest edit wins. A note goes up as soon as you press Enter, and Daybook looks for changes from your phone and other computers every 3 seconds while a Daybook window is on screen (every 30 seconds when they're all minimized), so a note typed on one shows up on the other within a few seconds.
 
 ## One-time Google setup
 

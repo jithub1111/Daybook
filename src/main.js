@@ -313,7 +313,8 @@ app.whenReady().then(() => {
   if (!layout.some((w) => w.view === 'all')) layout.unshift({ view: 'all' });
   for (const w of layout) openWindow(w);
   if (sync.status().signedIn) sync.syncNow().catch(() => {});
-  sync.startPolling(30000);
+  // Quick looks for phone/other-computer changes while a Daybook window is on screen.
+  sync.startPolling({ onScreen: () => BrowserWindow.getAllWindows().some((w) => w.isVisible() && !w.isMinimized()) });
   // Clicking into any Daybook window looks for changes from your other computers.
   // It also checks for a new version if the last check was a while ago.
   app.on('browser-window-focus', () => { sync.check().catch(() => {}); updater.maybeCheck(); });

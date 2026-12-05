@@ -607,7 +607,7 @@
     { name: 'Slate', bg: '#1e2530', fg: '#d9e0ea' },
     { name: 'Night', bg: '#0e1013', fg: '#e8e8e8' },
     { name: 'Navy', bg: '#0f1b2d', fg: '#e3ecf7' },
-    { name: 'Black', bg: '#000000', fg: '#f2f2f2' },
+    { name: 'Black', bg: '#000000', fg: '#f2f2f2', sheet: '#000000' }, // cards black too
   ];
   const ACCENTS = [
     { name: 'Blue (default)', c: null }, { name: 'Teal', c: '#0f8b8d' }, { name: 'Green', c: '#2e8540' }, { name: 'Purple', c: '#7048e8' },
@@ -687,7 +687,7 @@
   const cs = getComputedStyle(document.documentElement);
   function paintColorsDialog() {
     const box = $('appSwatches'); box.textContent = '';
-    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg, () => saveTheme({ ...theme, bg: p.bg, fg: p.fg, sheet: null })));
+    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg && (p.sheet || null) === (theme.sheet || null), () => saveTheme({ ...theme, bg: p.bg, fg: p.fg, sheet: p.sheet || null })));
     fillFonts($('appFont'), theme.font);
     const acc = $('accentSwatches'); acc.textContent = '';
     for (const a of ACCENTS) {

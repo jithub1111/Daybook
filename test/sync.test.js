@@ -84,3 +84,26 @@ test('sign in, sync between two computers, and sign out', async () => {
     for (const s of [pc1.sync, pc2.sync]) clearTimeout(s.timer);
   } finally { g.restore(); }
 });
+
+test('a new note reaches the other device within seconds while its window is on screen', async () => {
+  const g = fakeGoogle();
+  try {
+    const pc = device('pcfast'); const phone = device('phonefast');
+    await pc.sync.signIn(); await phone.sync.signIn();
+    let onScreen = true;
+    pc.sync.startPolling({ fast: 100, slow: 2000, onScreen: () => onScreen });
+    pc.sync.lastCheck = 0;
+    const t0 = Date.now();
+    phone.store.add('typed on the phone'); // Enter on the phone: goes up right away
+    const arrived = async (text, limit) => { while (Date.now() - t0 < limit) { if (pc.store.list().some((l) => l.text === text)) return Date.now() - t0; await new Promise((r) => setTimeout(r, 50)); } return null; };
+    const took = await arrived('typed on the phone', 2500);
+    assert.ok(took !== null && took < 2500, 'arrived in ' + took + ' ms');
+    // windows minimized: only the slow look
+    onScreen = false;
+    const checks = []; const orig = pc.sync.check.bind(pc.sync); pc.sync.check = () => { checks.push(Date.now()); return orig(); };
+    pc.sync.lastCheck = Date.now();
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(checks.length, 0, 'no quick looks while hidden');
+    clearInterval(pc.sync.poller); clearTimeout(pc.sync.timer); clearTimeout(phone.sync.timer);
+  } finally { g.restore(); }
+});
