@@ -295,6 +295,9 @@ app.whenReady().then(() => {
   if (!layout.some((w) => w.view === 'all')) layout.unshift({ view: 'all' });
   for (const w of layout) openWindow(w);
   if (sync.status().signedIn) sync.syncNow().catch(() => {});
+  sync.startPolling(30000);
+  // Clicking into any Daybook window looks for changes from your other computers.
+  app.on('browser-window-focus', () => sync.check().catch(() => {}));
   updater.start();
   if (canStartAtLogin()) { try { app.setLoginItemSettings({ openAtLogin: startAtLogin() }); } catch (_) {} }
   setInterval(() => { const k = dayKey(new Date()); if (k !== app._day) { app._day = k; broadcast('day:changed', k); } }, 30000);

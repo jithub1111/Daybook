@@ -6,7 +6,8 @@ const { GoogleSync } = require('../src/sync');
 
 // A fake Google: token endpoint + Drive appDataFolder holding one file.
 function fakeGoogle() {
-  const drive = { file: null, uploads: 0 };
+  const drive = { file: null, uploads: 0, downloads: 0, mod: null, n: 0 };
+  const bump = () => { drive.mod = '2026-12-05T00:00:' + String(++drive.n).padStart(2, '0') + '.000Z'; };
   const idToken = 'x.' + Buffer.from(JSON.stringify({ email: 'george@gmail.com' })).toString('base64url') + '.y';
   const realFetch = global.fetch;
   global.fetch = async (url, opts = {}) => {
@@ -20,13 +21,16 @@ function fakeGoogle() {
     }
     if (u.pathname === '/oauth2/v2/auth') throw new Error('should open in browser');
     assert.match(opts.headers.Authorization, /^Bearer /);
-    if (u.pathname === '/drive/v3/files' && m === 'GET') return json({ files: drive.file ? [{ id: 'F1' }] : [] });
-    if (u.pathname === '/drive/v3/files/F1' && m === 'GET') return json(drive.file);
+    if (u.pathname === '/drive/v3/files' && m === 'GET') return json({ files: drive.file ? [{ id: 'F1', modifiedTime: drive.mod }] : [] });
+    if (u.pathname === '/drive/v3/files/F1' && m === 'GET') {
+      if (u.searchParams.get('alt') === 'media') { drive.downloads++; return json(drive.file); }
+      return json({ id: 'F1', modifiedTime: drive.mod });
+    }
     if (u.pathname === '/upload/drive/v3/files' && m === 'POST') {
       const body = opts.body; const part = body.split('\r\n\r\n')[2].split('\r\n--')[0];
-      drive.file = JSON.parse(part); drive.uploads++; return json({ id: 'F1' });
+      drive.file = JSON.parse(part); drive.uploads++; bump(); return json({ id: 'F1', modifiedTime: drive.mod });
     }
-    if (u.pathname === '/upload/drive/v3/files/F1' && m === 'PATCH') { drive.file = JSON.parse(opts.body); drive.uploads++; return json({ id: 'F1' }); }
+    if (u.pathname === '/upload/drive/v3/files/F1' && m === 'PATCH') { drive.file = JSON.parse(opts.body); drive.uploads++; bump(); return json({ id: 'F1', modifiedTime: drive.mod }); }
     return json({ error: { message: 'unexpected ' + m + ' ' + u.pathname } }, 400);
   };
   return { drive, restore: () => { global.fetch = realFetch; } };
@@ -56,15 +60,27 @@ test('sign in, sync between two computers, and sign out', async () => {
     pc2.store.add('written on desktop');
     await pc2.sync.signIn();
     assert.deepEqual(pc2.store.list().map(l => l.text).sort(), ['written on desktop', 'written on laptop']);
-    await pc1.sync.syncNow();
+    // pc1 picks up pc2's note on its next check, without uploading anything itself
+    let up = g.drive.uploads;
+    pc1.sync.lastCheck = 0; await pc1.sync.check();
     assert.equal(pc1.store.list().length, 2);
+    assert.equal(g.drive.uploads, up, 'nothing new on pc1, so no upload');
+    // a check with no remote change downloads nothing
+    const dl = g.drive.downloads;
+    pc1.sync.lastCheck = 0; await pc1.sync.check();
+    assert.equal(g.drive.downloads, dl, 'unchanged Drive copy is not downloaded again');
+    // an edit on pc1 reaches pc2 on pc2's next check
+    pc1.store.add('typed on laptop later');
+    await pc1.sync.syncNow();
+    pc2.sync.lastCheck = 0; await pc2.sync.check();
+    assert.ok(pc2.store.list().some((l) => l.text === 'typed on laptop later'));
     // a fresh start reads the saved sign-in
     const again = new GoogleSync({ store: pc1.store, dir: pc1.dir, configPaths: [path.join(pc1.dir, 'google-oauth.json')], crypt, openBrowser() {} });
     assert.equal(again.status().signedIn, true);
     clearTimeout(again.timer);
     await pc1.sync.signOut();
     assert.equal(pc1.sync.status().signedIn, false);
-    assert.equal(pc1.store.list().length, 2, 'notes stay after sign-out');
+    assert.equal(pc1.store.list().length, 3, 'notes stay after sign-out');
     for (const s of [pc1.sync, pc2.sync]) clearTimeout(s.timer);
   } finally { g.restore(); }
 });

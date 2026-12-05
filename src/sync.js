@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
+const { normalize, sameData } = require('./store');
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -39,6 +40,7 @@ class GoogleSync extends EventEmitter {
     this.account = null; // { email, refreshToken }
     this.access = null; // { token, expires }
     this.fileId = null;
+    this.remoteMod = null; // Drive's modifiedTime for the copy we last saw or wrote
     this.state = 'signed-out'; // signed-out | signing-in | syncing | synced | error
     this.message = '';
     this.lastSync = null;
@@ -187,6 +189,7 @@ class GoogleSync extends EventEmitter {
     this.account = null;
     this.access = null;
     this.fileId = null;
+    this.remoteMod = null;
     clearTimeout(this.timer);
     try { fs.unlinkSync(this.accountFile()); } catch (_) {}
     this.set('signed-out', 'Signed out. Your notes stay on this computer.');
@@ -234,12 +237,17 @@ class GoogleSync extends EventEmitter {
   }
 
   // ----- Drive file -----
-  async findFile() {
-    if (this.fileId) return this.fileId;
+  // Returns { id, modifiedTime } of the notes file in Drive, or null if there isn't one yet.
+  async remoteInfo() {
+    if (this.fileId) {
+      try { return await (await this.api(`${DRIVE}/files/${this.fileId}?fields=id,modifiedTime,trashed`)).json().then((j) => (j.trashed ? null : j)); }
+      catch (e) { if (e.status !== 404) throw e; this.fileId = null; }
+    }
     const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name = '${FILE_NAME}' and trashed = false`, fields: 'files(id,modifiedTime)', orderBy: 'modifiedTime desc' });
     const j = await (await this.api(`${DRIVE}/files?${q}`)).json();
-    this.fileId = j.files && j.files[0] ? j.files[0].id : null;
-    return this.fileId;
+    const f = j.files && j.files[0];
+    this.fileId = f ? f.id : null;
+    return f || null;
   }
   async download(id) {
     const r = await this.api(`${DRIVE}/files/${id}?alt=media`);
@@ -248,21 +256,39 @@ class GoogleSync extends EventEmitter {
   async upload(data) {
     const body = JSON.stringify(data);
     if (this.fileId) {
-      await this.api(`${UPLOAD}/files/${this.fileId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      const r = await this.api(`${UPLOAD}/files/${this.fileId}?uploadType=media&fields=id,modifiedTime`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+      this.remoteMod = (await r.json()).modifiedTime || null;
       return;
     }
     const boundary = 'daybook' + crypto.randomBytes(8).toString('hex');
     const meta = JSON.stringify({ name: FILE_NAME, parents: ['appDataFolder'], mimeType: 'application/json' });
     const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
-    const r = await this.api(`${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
-    this.fileId = (await r.json()).id;
+    const r = await this.api(`${UPLOAD}/files?uploadType=multipart&fields=id,modifiedTime`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
+    const j = await r.json();
+    this.fileId = j.id;
+    this.remoteMod = j.modifiedTime || null;
   }
 
   // ----- sync -----
+  // Like OneNote: local changes go up about 2 seconds after you make them, and Daybook looks for
+  // changes from your other computers every 30 seconds and whenever you click into a Daybook window.
+  // A look is one small request; notes are only downloaded when the Drive copy has actually changed.
   schedule(ms) {
     if (!this.account) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.syncNow().catch(() => {}), ms);
+  }
+  startPolling(ms = 30000) {
+    clearInterval(this.poller);
+    this.poller = setInterval(() => this.check().catch(() => {}), ms);
+  }
+  async check() {
+    if (!this.account || this.running) return;
+    const now = Date.now();
+    if (this.lastCheck && now - this.lastCheck < 4000) return;
+    this.lastCheck = now;
+    const info = await this.remoteInfo();
+    if (!info || info.modifiedTime !== this.remoteMod) await this.syncNow();
   }
   async syncNow() {
     if (!this.account) return;
@@ -270,12 +296,14 @@ class GoogleSync extends EventEmitter {
     this.running = (async () => {
       this.set('syncing', 'Syncing…');
       try {
-        const id = await this.findFile();
-        if (id) {
-          try { this.store.mergeIn(await this.download(id)); }
-          catch (e) { if (e.status === 404) this.fileId = null; else throw e; }
+        const info = await this.remoteInfo();
+        let remote = null;
+        if (info) {
+          try { remote = normalize(await this.download(info.id)); this.store.mergeIn(remote); this.remoteMod = info.modifiedTime; }
+          catch (e) { if (e.status === 404) { this.fileId = null; remote = null; } else throw e; }
         }
-        await this.upload(this.store.data);
+        // Only write when this computer has something Drive doesn't, so computers don't keep re-uploading.
+        if (!remote || !sameData(normalize(this.store.data), remote)) await this.upload(this.store.data);
         this.lastSync = new Date().toISOString();
         this.set('synced', '');
       } catch (e) {
@@ -284,7 +312,6 @@ class GoogleSync extends EventEmitter {
       } finally {
         this.running = null;
         if (this.again) { this.again = false; this.schedule(500); }
-        else this.schedule(5 * 60 * 1000);
       }
     })();
     return this.running;
