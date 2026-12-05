@@ -464,6 +464,10 @@
     { name: 'Navy', bg: '#0f1b2d', fg: '#e3ecf7' },
     { name: 'Black', bg: '#000000', fg: '#f2f2f2' },
   ];
+  const ACCENTS = [
+    { name: 'Blue (default)', c: null }, { name: 'Teal', c: '#0f8b8d' }, { name: 'Green', c: '#2e8540' }, { name: 'Purple', c: '#7048e8' },
+    { name: 'Pink', c: '#d63384' }, { name: 'Red', c: '#d93025' }, { name: 'Orange', c: '#e8590c' }, { name: 'Gold', c: '#c99a06' },
+  ];
   const STICKY_PRESETS = [
     { name: 'Yellow', bg: '#fff4b8', fg: '#2b2614' },
     { name: 'Pink', bg: '#ffd6e5', fg: '#3a1626' },
@@ -497,6 +501,7 @@
     if (!theme.bg || !theme.fg) {
       props.forEach((p) => r.removeProperty(p));
       if (theme.sheet) r.setProperty('--sheet', theme.sheet);
+      applyAccent(r);
       return;
     }
     r.setProperty('--bg', theme.bg);
@@ -510,6 +515,14 @@
     r.setProperty('color-scheme', isDark(theme.bg) ? 'dark' : 'light');
     // Text background: the cards the notes sit on and the writing boxes.
     if (theme.sheet) r.setProperty('--sheet', theme.sheet);
+    applyAccent(r);
+  }
+  // Theme color: the highlight used for the logo, selected buttons, the Today tag, Add and the clock.
+  function applyAccent(r) {
+    if (!theme.accent) { r.removeProperty('--accent'); r.removeProperty('--on-accent'); return; }
+    r.setProperty('--accent', theme.accent);
+    r.setProperty('--accent-soft', 'color-mix(in srgb, ' + theme.accent + ' 18%, var(--bg))');
+    r.setProperty('--on-accent', isDark(theme.accent) ? '#ffffff' : '#111111');
   }
   function saveTheme(t) {
     theme = t;
@@ -531,6 +544,14 @@
     const box = $('appSwatches'); box.textContent = '';
     for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg, () => saveTheme({ ...theme, bg: p.bg, fg: p.fg, sheet: null })));
     fillFonts($('appFont'), theme.font);
+    const acc = $('accentSwatches'); acc.textContent = '';
+    for (const a of ACCENTS) {
+      const b = swatch({ name: a.name, bg: a.c || null, fg: null }, (a.c || null) === (theme.accent || null), () => saveTheme({ ...theme, accent: a.c }));
+      const chip = b.querySelector('.chip-c'); chip.textContent = ''; chip.className = 'chip-c dot-c';
+      chip.style.background = a.c || '#2b55c9';
+      acc.append(b);
+    }
+    $('appAccent').value = theme.accent || resolved('--accent');
     $('appBg').value = theme.bg || toHex(cs.getPropertyValue('--bg'));
     $('appFg').value = theme.fg || toHex(cs.getPropertyValue('--ink'));
     $('appSheet').value = theme.sheet || resolved('--sheet');
@@ -543,12 +564,13 @@
     if (c.startsWith('color(')) m = m.map((n) => n * 255); // color-mix results come back as color(srgb r g b) with 0 to 1 values
     return '#' + m.slice(0, 3).map((n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')).join('');
   }
+  $('appAccent').addEventListener('input', (e) => saveTheme({ ...theme, accent: e.target.value }));
   $('appSheet').addEventListener('input', (e) => saveTheme({ ...theme, sheet: e.target.value }));
   function toHex(c) { c = c.trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff'; }
   $('appFont').addEventListener('change', (e) => saveTheme({ ...theme, font: e.target.value }));
   $('appBg').addEventListener('input', (e) => saveTheme({ ...theme, bg: e.target.value, fg: theme.fg || toHex(cs.getPropertyValue('--ink')) }));
   $('appFg').addEventListener('input', (e) => saveTheme({ ...theme, bg: theme.bg || toHex(cs.getPropertyValue('--bg')), fg: e.target.value }));
-  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, sheet: null, font: null }));
+  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, sheet: null, font: null, accent: null }));
   window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('colorsDialog').open) paintColorsDialog(); } });
   loadTheme(); applyTheme();
 

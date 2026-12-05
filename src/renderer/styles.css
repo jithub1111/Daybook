@@ -8,6 +8,7 @@
   --rule: #d9dee5;
   --accent: #2b55c9;
   --accent-soft: #e3eafb;
+  --on-accent: #ffffff;
   --danger: #b4372f;
   --ok: #3c9d62;
   --warn: #c79a2b;
@@ -21,7 +22,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #11151b; --sheet: #181e26; --ink: #e5e9ef; --muted: #8b96a5;
-    --rule: #29313c; --accent: #86a6ff; --accent-soft: #1f2a44; --danger: #f08a80;
+    --rule: #29313c; --accent: #86a6ff; --accent-soft: #1f2a44; --on-accent: #11151b; --danger: #f08a80;
     --ok: #5cc287; --warn: #e0b54c; --trade: #4fd1a5; --trade-soft: #14332a;
     color-scheme: dark;
   }
@@ -52,8 +53,8 @@ body.sticky .brandbox { display: none; }
 .btn { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); color: var(--ink); cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: var(--accent); color: var(--accent); }
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--sheet); font-weight: 600; }
-.btn.primary:hover { color: var(--sheet); filter: brightness(1.08); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover { color: var(--on-accent); filter: brightness(1.08); }
 .chip { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 9px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; max-width: 260px; }
 .chip:hover { border-color: var(--rule); color: var(--ink); }
 .chip span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -187,7 +188,7 @@ footer.composer .wrap { padding-block: 12px; }
 .clock { font-family: var(--mono); font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; padding-bottom: 7px; white-space: nowrap; }
 .compose textarea { font: inherit; resize: none; border: 0; outline: none; background: transparent; color: var(--ink); min-height: 24px; max-height: 40vh; padding: 4px 0; line-height: 1.55; width: 100%; }
 .compose textarea::placeholder { color: var(--muted); }
-.add { font: inherit; font-size: 14px; font-weight: 600; padding: 7px 14px; border: 0; border-radius: 7px; background: var(--accent); color: var(--sheet); cursor: pointer; }
+.add { font: inherit; font-size: 14px; font-weight: 600; padding: 7px 14px; border: 0; border-radius: 7px; background: var(--accent); color: var(--on-accent); cursor: pointer; }
 .add:disabled { opacity: 0.4; cursor: default; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 6px; padding-left: 2px; }
 .hint kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule); border-radius: 4px; padding: 0 4px; background: var(--sheet); }
@@ -207,8 +208,8 @@ dialog::backdrop { background: rgba(10, 14, 20, 0.45); }
 .dlg input { font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); color: var(--ink); font-family: var(--mono); }
 .dlg ol { margin: 0; padding-left: 20px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
 .dlg-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
-.btn.update { background: var(--accent); border-color: var(--accent); color: var(--sheet); font-weight: 600; }
-.btn.update:hover { color: var(--sheet); filter: brightness(1.08); }
+.btn.update { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.update:hover { color: var(--on-accent); filter: brightness(1.08); }
 .btn.update[data-state="downloading"] { background: var(--accent-soft); color: var(--accent); font-weight: 500; cursor: default; }
 .dlg label.opt { flex-direction: row; align-items: flex-start; gap: 8px; font-weight: 400; color: var(--muted); }
 .dlg label.opt input { margin-top: 3px; accent-color: var(--accent); }
@@ -217,6 +218,7 @@ dialog::backdrop { background: rgba(10, 14, 20, 0.45); }
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatch { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; padding: 2px; cursor: pointer; color: var(--muted); font: inherit; font-size: 11px; }
 .swatch .chip-c { width: 40px; height: 32px; border-radius: 7px; display: grid; place-items: center; font-size: 13px; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.swatch .chip-c.dot-c { width: 30px; height: 30px; border-radius: 50%; }
 .swatch .chip-c.default { background: linear-gradient(135deg, #eef1f4 50%, #11151b 50%); color: transparent; }
 .swatch[aria-pressed="true"] .chip-c { box-shadow: 0 0 0 2px var(--accent); }
 .swatch[aria-pressed="true"] { color: var(--ink); }
@@ -240,7 +242,15 @@ body.sticky .zoom-top, body.sticky #zoomTop { display: none; }
 .swatchbar .fontsel { background: transparent; color: var(--note-ink); border-color: color-mix(in srgb, var(--note-ink) 20%, transparent); font-size: 12px; }
 .swatchbar .fontsel option { color: #111; background: #fff; }
 body.sticky header.top { border-bottom-color: transparent; }
-body.sticky .swatchbar { -webkit-app-region: no-drag; }
+.themerow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; }
+.themerow .lbl { grid-row: 1; grid-column: 1; font-size: 13px; font-weight: 500; }
+.themerow .custom-acc { grid-row: 1; grid-column: 2; font-size: 13px; }
+.themerow .swatches { grid-row: 2; grid-column: 1 / -1; gap: 6px; }
+.themerow .swatch[aria-pressed="true"] .chip-c { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--accent); }
+.themerow .swatch .sw-name { display: none; }
+.dlg label.custom-acc { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
+.custom-acc input[type="color"] { width: 36px; height: 28px; padding: 0; border: 1px solid var(--rule); border-radius: 6px; background: none; cursor: pointer; }
+.swatchbar { -webkit-app-region: no-drag; }
 .swatchbar { background: var(--note, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--note-ink, var(--ink)) 12%, transparent); padding-block: 8px; display: flex; flex-direction: column; gap: 6px; }
 .swatchbar .wrap { padding-inline: 12px; }
 .swatchbar .swatch { color: var(--note-ink); }
