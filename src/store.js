@@ -43,7 +43,7 @@ class Store extends EventEmitter {
 
   list() { return core.list(this.data); }
 
-  // col: 'notes' (default) or 'trades'. Both columns are stamped the same way.
+  // col: a column id ('notes' by default). Every column is stamped the same way.
   add(text, now = new Date(), col = 'notes') {
     const id = now.getTime().toString(36) + crypto.randomBytes(4).toString('hex');
     const line = core.addLine(this.data, id, text, now, col);
@@ -54,7 +54,10 @@ class Store extends EventEmitter {
   // Show a long line shortened to two lines, or in full. Synced like any other change.
   setCollapsed(id, on) { return this.done(core.setCollapsed(this.data, id, on)); }
   setStarred(id, on) { return this.done(core.setStarred(this.data, id, on)); }
-  // Move a line to the other column. It keeps its original time stamp.
+  // The column list ([{ id, name }], Notes first) and changing it. Synced like notes.
+  columns() { return core.columns(this.data); }
+  setColumns(list, initial) { return this.done(core.setColumns(this.data, list, initial)); }
+  // Move a line to another column. It keeps its original time stamp.
   move(id, col) { return this.done(core.move(this.data, id, col)); }
   edit(id, text) { const r = core.edit(this.data, id, text); return r === 'same' ? true : this.done(r); }
   remove(id) { return this.done(core.remove(this.data, id)); }

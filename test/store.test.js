@@ -51,7 +51,7 @@ test('trades column: same time stamp format, move keeps the stamp, old data defa
   s.move(nt.id, 'trades');
   const moved = new Store(f).list().find(l => l.id === nt.id);
   assert.equal(moved.col, 'trades'); assert.equal(moved.t, when.toISOString());
-  assert.equal(s.add('x', when, 'bogus').col, 'notes');
+  assert.equal(s.add('x', when, 'Not a column!').col, 'notes');
   const legacy = { version: 1, lines: { a: { id: 'a', day: '2026-11-16', t: '2026-11-16T13:00:00.000Z', text: 'old', updated: 1 } } };
   assert.equal(merge(legacy, { version: 1, lines: {} }).lines.a.col, 'notes');
 });
@@ -101,4 +101,37 @@ test('a copy from an older Daybook without stars does not wipe a star', () => {
   const fromOld = JSON.parse(JSON.stringify(s.data)); delete fromOld.lines[l.id].starred;
   assert.equal(merge(s.data, fromOld).lines[l.id].starred, true);
   assert.equal(merge(fromOld, s.data).lines[l.id].starred, true);
+});
+
+test('columns: add, rename, remove; synced as one list; old versions do not lose a line\'s column', () => {
+  const pc = new Store(tmp()); const phone = new Store(tmp());
+  assert.deepEqual(pc.columns().map((c) => c.id), ['notes', 'trades']);
+  const ideas = { id: 'c-ideas1', name: 'Ideas' };
+  assert.ok(pc.setColumns([...pc.columns(), ideas]));
+  assert.equal(pc.setColumns(pc.columns()), false, 'same list, no change');
+  const l = pc.add('try the blue theme', new Date(), 'c-ideas1');
+  assert.equal(l.col, 'c-ideas1');
+  phone.mergeIn(pc.data);
+  assert.deepEqual(phone.columns().map((c) => c.name), ['Notes', 'Log', 'Ideas']);
+  assert.equal(phone.list()[0].col, 'c-ideas1');
+  // rename on the phone wins over the older list on the PC
+  phone.setColumns(phone.columns().map((c) => (c.id === 'trades' ? { ...c, name: 'Trades' } : c)));
+  pc.mergeIn(phone.data);
+  assert.equal(pc.columns()[1].name, 'Trades');
+  // Notes always stays first and can't be dropped
+  pc.setColumns([{ id: 'trades', name: 'Trades' }]);
+  assert.deepEqual(pc.columns().map((c) => c.id), ['notes', 'trades']);
+  // an older version puts the line in Notes without changing its time: the column is kept
+  const old = JSON.parse(JSON.stringify(phone.data)); delete old.columns;
+  for (const x of Object.values(old.lines)) x.col = 'notes';
+  phone.mergeIn(old);
+  assert.equal(phone.list()[0].col, 'c-ideas1');
+  assert.equal(phone.columns().length, 3, 'a file without a column list keeps ours');
+  // carrying over old per-computer names only fills in a list that was never set
+  const fresh = new Store(tmp());
+  assert.ok(fresh.setColumns([{ id: 'notes', name: 'Journal' }, { id: 'trades', name: 'Trades' }], true));
+  assert.equal(fresh.setColumns([{ id: 'notes', name: 'X' }], true), false);
+  const other = new Store(tmp()); other.setColumns([...other.columns(), ideas]);
+  fresh.mergeIn(other.data);
+  assert.deepEqual(fresh.columns().map((c) => c.name), ['Notes', 'Log', 'Ideas'], 'a list set on purpose beats carried-over names');
 });

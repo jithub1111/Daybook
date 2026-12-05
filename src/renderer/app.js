@@ -16,20 +16,32 @@
   const COLS_KEY = 'daybook.cols';
   let twoCols = false;
   try { twoCols = localStorage.getItem(COLS_KEY) === '2'; } catch (_) {}
-  // Column names are yours to choose. The second column is stored as 'trades' inside the notes file.
-  const NAMES_KEY = 'daybook.colNames';
-  const DEFAULT_NAMES = { notes: 'Notes', trades: 'Log' };
-  let names = { ...DEFAULT_NAMES };
-  function loadNames() {
-    try { const n = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); names = { ...DEFAULT_NAMES, ...n }; } catch (_) { names = { ...DEFAULT_NAMES }; }
+  // Columns: add, rename and remove them in Settings → General. The list is kept in the notes file,
+  // so it's the same on every computer and phone. Notes is always first; a note whose column was
+  // removed shows in Notes. Whether they're side by side is per computer.
+  const MAX_COLS = 8;
+  let cols = [{ id: 'notes', name: 'Notes' }, { id: 'trades', name: 'Log' }];
+  const colIdx = (id) => { const i = cols.findIndex((c) => c.id === id); return i < 0 ? 0 : i; };
+  const colAt = (id) => cols[colIdx(id)].id; // where a line shows
+  const nm = (id) => cols[colIdx(id)].name;
+  // Each column after the first gets its own color (the second keeps Log's green).
+  const COL_COLORS = [null, 'var(--trade)', '#7048e8', '#e8590c', '#d63384', '#0f8b8d', '#c99a06', '#2b55c9'];
+  function tint(e, id) {
+    const c = COL_COLORS[colIdx(id)];
+    if (!c) return e;
+    e.style.setProperty('--colc', c);
+    e.style.setProperty('--colc-soft', colIdx(id) === 1 ? 'var(--trade-soft)' : 'color-mix(in srgb, ' + c + ' 16%, var(--sheet))');
+    e.classList.add('tinted');
+    return e;
   }
-  loadNames();
-  const nm = (col) => names[col === 'trades' ? 'trades' : 'notes'];
-  function rename(col, v) {
-    v = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 24) || DEFAULT_NAMES[col];
-    names = { ...names, [col]: v };
-    try { localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch (_) {}
-    paintNames(); render();
+  async function setColumns(list, msg) {
+    await api.notes.setColumns(list.map(({ id, name }) => ({ id, name })));
+    if (msg) toast(msg);
+  }
+  function rename(id, v) {
+    const name = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (!name || name === nm(id)) { paintNames(); return; }
+    setColumns(cols.map((c) => (c.id === id ? { ...c, name } : c)), 'Column renamed');
   }
 
   let lines = [];
@@ -149,8 +161,9 @@
     const rel = relLabel(k);
     if (rel) head.append(el('span', 'day-tag', rel));
     const tools = el('div', 'day-tools');
-    const nTr = dayLines.filter((l) => l.col === 'trades').length, nNo = dayLines.length - nTr;
-    tools.append(el('span', 'day-count', nTr ? nm('notes') + ' ' + nNo + ' · ' + nm('trades') + ' ' + nTr : nNo + (nNo === 1 ? ' line' : ' lines')));
+    const counts = cols.map((c) => [c.name, dayLines.filter((l) => colAt(l.col) === c.id).length]).filter(([, n]) => n);
+    const nAll = dayLines.length;
+    tools.append(el('span', 'day-count', counts.length > 1 ? counts.map(([n, k]) => n + ' ' + k).join(' · ') : nAll + (nAll === 1 ? ' line' : ' lines')));
     const cp = el('button', 'linkbtn', 'Copy'); cp.type = 'button'; cp.title = 'Copy this day as text';
     cp.addEventListener('click', () => copyDay(k));
     tools.append(cp);
@@ -162,20 +175,21 @@
     head.append(tools);
     sec.append(head);
 
-    if (twoCols) {
-      const cols = el('div', 'cols');
-      for (const col of ['notes', 'trades']) {
-        const items = dayLines.filter((l) => l.col === col);
-        const c = el('div', 'col ' + col);
+    if (sideBySide()) {
+      const box = el('div', 'cols');
+      for (const { id: col } of cols) {
+        const items = dayLines.filter((l) => colAt(l.col) === col);
+        const c = tint(el('div', 'col'), col);
+        c.dataset.col = col;
         const h = el('div', 'col-head');
         h.append(colTitle(col), el('span', 'n', String(items.length)));
         const none = 'Nothing in ' + nm(col) + ' yet';
         c.append(h);
         if (items.length) { const ol = el('ol', 'lines'); items.forEach((l) => ol.append(lineItem(l, false))); c.append(ol); }
         else c.append(el('div', 'col-empty', none));
-        cols.append(c);
+        box.append(c);
       }
-      sec.append(cols);
+      sec.append(box);
     } else {
       const ol = el('ol', 'lines');
       dayLines.forEach((l) => ol.append(lineItem(l, true)));
@@ -221,7 +235,7 @@
     tearOff(st, l.text, (at) => stickOut(l, at));
     const tx = editableText(l, 'text');
     const body = el('div', 'text-wrap');
-    if (tagTrades && l.col === 'trades') body.append(el('span', 'tag-trade', nm('trades')));
+    if (tagTrades && colIdx(l.col) > 0) body.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
     body.append(tx);
     // Collapsed lines show two lines and a small arrow at the end that opens the rest.
     const more = el('button', 'more', '▾'); more.type = 'button';
@@ -231,11 +245,18 @@
     body.append(more);
     tx.addEventListener('focus', () => li.classList.add('editing'));
     tx.addEventListener('blur', () => li.classList.remove('editing'));
-    const other = l.col === 'trades' ? 'notes' : 'trades';
+    // Move to another column: straight across when there are two, a short list when there are more.
+    const others = cols.filter((c) => c.id !== colAt(l.col));
     const mv = el('button', 'move', '⇄'); mv.type = 'button';
-    mv.title = 'Move to ' + nm(other) + ' (keeps its time)';
+    mv.title = others.length === 1 ? 'Move to ' + others[0].name + ' (keeps its time)' : 'Move to another column (keeps its time)';
     mv.setAttribute('aria-label', mv.title);
-    mv.addEventListener('click', async () => { await api.notes.move(l.id, other); toast('Moved to ' + nm(other)); });
+    mv.hidden = !others.length;
+    const moveTo = async (c) => { await api.notes.move(l.id, c.id); toast('Moved to ' + c.name); };
+    mv.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (others.length === 1) return moveTo(others[0]);
+      colMenu(mv, others, moveTo);
+    });
     const stick = el('button', 'stick', '↗'); stick.type = 'button';
     stick.title = 'Pop out as a sticky note';
     stick.setAttribute('aria-label', 'Pop out the note at ' + fmtTime(l.t) + ' as a sticky note');
@@ -295,7 +316,7 @@
         const tm = el('time', 'stamp', fmtTime(l.t)); tm.dateTime = l.t;
         if (l.starred) meta.append(el('span', 'star-inline', '★'));
         meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
-        if (l.col === 'trades') meta.append(el('span', 'tag-trade', nm('trades')));
+        if (colIdx(l.col) > 0) meta.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
         card.append(editableText(l, 'text sticky-text'), meta);
         daysEl.append(card);
       }
@@ -348,7 +369,12 @@
   let resizeT = null;
   window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(markLong, 150); });
 
-  async function refresh() { lines = await api.notes.list(); render(); }
+  async function refresh() {
+    const [ls, cs] = await Promise.all([api.notes.list(), api.notes.columns()]);
+    lines = ls;
+    if (JSON.stringify(cs) !== JSON.stringify(cols)) { cols = cs; paintCols(); paintNames(); paintComposers(); }
+    render();
+  }
 
   // ---------- actions ----------
   function popOut(k, at) {
@@ -358,9 +384,9 @@
     const dl = lines.filter((l) => l.day === k);
     const st = (l) => (l.starred ? '★ ' : '');
     const fmtLines = (ls) => ls.map((l) => st(l) + fmtTime(l.t) + '  ' + l.text).join('\n');
-    const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + (twoCols
-      ? ['notes', 'trades'].map((c) => { const ls = dl.filter((l) => l.col === c); return ls.length ? '\n' + nm(c) + '\n' + fmtLines(ls) : ''; }).join('')
-      : dl.map((l) => st(l) + fmtTime(l.t) + '  ' + (l.col === 'trades' ? '[' + nm('trades') + '] ' : '') + l.text).join('\n'));
+    const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + (sideBySide()
+      ? cols.map((c) => { const ls = dl.filter((l) => colAt(l.col) === c.id); return ls.length ? '\n' + c.name + '\n' + fmtLines(ls) : ''; }).join('')
+      : dl.map((l) => st(l) + fmtTime(l.t) + '  ' + (colIdx(l.col) > 0 ? '[' + nm(l.col) + '] ' : '') + l.text).join('\n'));
     navigator.clipboard.writeText(text).then(() => toast('Copied ' + fmtShort(k)), () => toast('Could not copy'));
   }
 
@@ -822,7 +848,30 @@
   wireOpacity($('winOpacity'), $('winOpacityPct'));
 
   // ---------- composer: one writing box per column, each stamps its line with the current time ----------
-  for (const form of document.querySelectorAll('form.compose')) {
+  // The first box (Notes) is always there; the others are made for each column when side by side.
+  function paintComposers() {
+    const box = document.querySelector('.composers');
+    const keep = new Map([...box.querySelectorAll('form.compose.extra')].map((f) => [f.dataset.col, f]));
+    for (const c of cols.slice(1)) {
+      let f = keep.get(c.id);
+      if (!f) {
+        f = el('form', 'compose extra'); f.dataset.col = c.id;
+        const ta = el('textarea'); ta.rows = 1;
+        const add = el('button', 'add', 'Add'); add.type = 'submit'; add.disabled = true;
+        f.append(el('span', 'clock', $('form').querySelector('.clock').textContent), ta, add);
+        wireCompose(f);
+      }
+      keep.delete(c.id);
+      tint(f, c.id);
+      const ta = f.querySelector('textarea');
+      ta.placeholder = 'Add to ' + c.name + '…'; ta.setAttribute('aria-label', 'New line in ' + c.name);
+      box.append(f); // in column order
+    }
+    for (const f of keep.values()) f.remove();
+    document.body.style.setProperty('--ncols', String(cols.length));
+  }
+  for (const form of document.querySelectorAll('form.compose')) wireCompose(form);
+  function wireCompose(form) {
     const ta = form.querySelector('textarea'), add = form.querySelector('.add');
     const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; add.disabled = !ta.value.trim(); };
     ta.addEventListener('input', grow);
@@ -836,6 +885,30 @@
       if (line) freshId = line.id;
     });
   }
+
+  // A small list of columns next to a line's ⇄ button.
+  function colMenu(anchor, options, pick) {
+    closeColMenu();
+    const m = el('div', 'colmenu'); m.setAttribute('role', 'menu');
+    for (const c of options) {
+      const b = tint(el('button', 'colmenu-item', c.name), c.id); b.type = 'button'; b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => { closeColMenu(); pick(c); });
+      m.append(b);
+    }
+    document.body.append(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + 'px';
+    m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.querySelector('button').focus();
+    setTimeout(() => document.addEventListener('pointerdown', closeColMenuOutside, true), 0);
+    m.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeColMenu(); anchor.focus(); } });
+  }
+  function closeColMenuOutside(e) { if (!e.target.closest('.colmenu')) closeColMenu(); }
+  function closeColMenu() {
+    document.querySelectorAll('.colmenu').forEach((x) => x.remove());
+    document.removeEventListener('pointerdown', closeColMenuOutside, true);
+  }
+  addEventListener('scroll', closeColMenu, true);
 
   // ---------- header controls ----------
   $('search').addEventListener('input', (e) => { query = e.target.value.trim(); render(); });
@@ -852,11 +925,14 @@
   $('fmt').addEventListener('click', () => setFmt(!use24));
   document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.addEventListener('click', () => setFmt(b.dataset.fmt === '24')));
   window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
+  const sideBySide = () => twoCols && cols.length > 1;
   function paintCols() {
-    document.body.classList.toggle('two', twoCols);
+    document.body.classList.toggle('two', sideBySide());
     $('setTwo').checked = twoCols;
-    $('cols').setAttribute('aria-pressed', String(twoCols));
-    $('cols').title = twoCols ? 'Show everything in one column' : 'Show ' + nm('notes') + ' and ' + nm('trades') + ' side by side';
+    $('setTwo').disabled = cols.length < 2;
+    $('cols').hidden = cols.length < 2;
+    $('cols').setAttribute('aria-pressed', String(sideBySide()));
+    $('cols').title = sideBySide() ? 'Show everything in one column' : 'Show ' + cols.map((c) => c.name).join(', ') + ' side by side';
   }
   function setTwo(on) {
     twoCols = on;
@@ -866,19 +942,65 @@
   $('cols').addEventListener('click', () => setTwo(!twoCols));
   $('setTwo').addEventListener('change', (e) => setTwo(e.target.checked));
   function paintNames() {
-    $('cols').textContent = nm('notes') + ' | ' + nm('trades');
-    if (document.activeElement !== $('nameNotes')) $('nameNotes').value = nm('notes');
-    if (document.activeElement !== $('nameTrades')) $('nameTrades').value = nm('trades');
-    $('entry').placeholder = twoCols ? 'Add to ' + nm('notes') + '…' : 'Write a note…';
-    $('entryT').placeholder = 'Add to ' + nm('trades') + '…';
-    $('entry').setAttribute('aria-label', 'New line in ' + nm('notes'));
-    $('entryT').setAttribute('aria-label', 'New line in ' + nm('trades'));
+    const all = cols.map((c) => c.name).join(' | ');
+    $('cols').textContent = all.length <= 26 ? all : cols.length + ' columns';
+    $('entry').placeholder = sideBySide() ? 'Add to ' + cols[0].name + '…' : 'Write a note…';
+    $('entry').setAttribute('aria-label', 'New line in ' + cols[0].name);
+    paintColList();
     setTitle();
   }
-  window.addEventListener('storage', (e) => { if (e.key === NAMES_KEY) { loadNames(); paintNames(); render(); } });
-  window.addEventListener('storage', (e) => { if (e.key === COLS_KEY) { twoCols = e.newValue === '2'; paintCols(); render(); } });
-  $('nameNotes').addEventListener('change', (e) => { rename('notes', e.target.value); toast('Column renamed'); });
-  $('nameTrades').addEventListener('change', (e) => { rename('trades', e.target.value); toast('Column renamed'); });
+  window.addEventListener('storage', (e) => { if (e.key === COLS_KEY) { twoCols = e.newValue === '2'; paintCols(); paintNames(); render(); } });
+
+  // Settings → General → Columns: rename in place, × removes, + adds.
+  function paintColList() {
+    const ol = $('colList');
+    const focused = document.activeElement && document.activeElement.closest && document.activeElement.closest('#colList') ? document.activeElement.dataset.col : null;
+    ol.textContent = '';
+    cols.forEach((c, i) => {
+      const li = tint(el('li', 'colitem'), c.id);
+      const dot = el('span', 'coldot'); dot.setAttribute('aria-hidden', 'true');
+      const inp = el('input'); inp.value = c.name; inp.maxLength = 24; inp.autocomplete = 'off'; inp.spellcheck = false;
+      inp.dataset.col = c.id; inp.setAttribute('aria-label', 'Name of column ' + (i + 1));
+      inp.addEventListener('change', () => rename(c.id, inp.value));
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+      li.append(dot, inp);
+      if (i === 0) li.append(el('span', 'colfirst', 'first'));
+      else {
+        const x = el('button', 'saved-del colx', '×'); x.type = 'button';
+        x.title = 'Remove ' + c.name; x.setAttribute('aria-label', 'Remove column ' + c.name);
+        x.addEventListener('click', () => removeColumn(c.id));
+        li.append(x);
+      }
+      ol.append(li);
+      if (focused === c.id) inp.focus();
+    });
+    $('addCol').disabled = cols.length >= MAX_COLS;
+    $('addCol').title = cols.length >= MAX_COLS ? 'Up to ' + MAX_COLS + ' columns' : '';
+  }
+  let colNoteT = null;
+  function colNote(msg, undo) {
+    const n = $('colNote'); n.textContent = msg; n.hidden = false;
+    if (undo) { const b = el('button', 'linkbtn undo', 'Undo'); b.type = 'button'; b.addEventListener('click', () => { undo(); n.hidden = true; }); n.append(b); }
+    clearTimeout(colNoteT); colNoteT = setTimeout(() => { n.hidden = true; }, undo ? 10000 : 3000);
+  }
+  async function removeColumn(id) {
+    const before = cols.slice(), gone = cols.find((c) => c.id === id);
+    if (!gone) return;
+    const n = lines.filter((l) => l.col === id).length;
+    await setColumns(cols.filter((c) => c.id !== id));
+    colNote('Removed “' + gone.name + '”.' + (n ? ' Its ' + n + (n === 1 ? ' note is' : ' notes are') + ' now in ' + cols[0].name + '.' : ''), () => setColumns(before));
+  }
+  $('addCol').addEventListener('click', async () => {
+    if (cols.length >= MAX_COLS) return;
+    let k = cols.length + 1;
+    while (cols.some((c) => c.name.toLowerCase() === 'column ' + k)) k++;
+    const id = 'c-' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 5);
+    await setColumns([...cols, { id, name: 'Column ' + k }]);
+    await refresh();
+    const inp = $('colList').querySelector('input[data-col="' + id + '"]');
+    if (inp) { inp.focus(); inp.select(); }
+    if (!twoCols) colNote('Added. Tick “Show columns side by side” to see it next to the others.');
+  });
 
   // ---------- settings ----------
   // One Settings box with tabs. The gear opens the last tab you used (Style the first time);
@@ -941,7 +1063,16 @@
   // ---------- start ----------
   (async function start() {
     today = await api.notes.today();
-    setTitle(); paintFmt(); paintCols(); paintNames(); tick(); setInterval(tick, 10000);
+    // Column names used to be kept per computer; carry them over once (a list set anywhere else wins).
+    try {
+      const old = JSON.parse(localStorage.getItem('daybook.colNames') || 'null');
+      if (old && !localStorage.getItem('daybook.colNamesMoved')) {
+        await api.notes.setColumns([{ id: 'notes', name: old.notes || 'Notes' }, { id: 'trades', name: old.trades || 'Log' }], true);
+        localStorage.setItem('daybook.colNamesMoved', '1');
+      }
+    } catch (_) {}
+    cols = await api.notes.columns();
+    setTitle(); paintFmt(); paintCols(); paintNames(); paintComposers(); tick(); setInterval(tick, 10000);
     if (POPOUT) paintPin(await api.windows.isPinned());
     syncStatus = await api.sync.status(); paintChip();
     paintSettings(await api.app.settings());

@@ -88,6 +88,8 @@
       return line;
     },
     move: async (id, col) => { await ready; return done(Core.move(data, id, col)); },
+    columns: async () => { await ready; return Core.columns(data); },
+    setColumns: async (list, initial) => { await ready; return done(Core.setColumns(data, list, !!initial)); },
     collapse: async (id, on) => { await ready; return done(Core.setCollapsed(data, id, on)); },
     star: async (id, on) => { await ready; return done(Core.setStarred(data, id, on)); },
     edit: async (id, text) => { await ready; return done(Core.edit(data, id, text)); },
