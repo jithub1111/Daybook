@@ -357,6 +357,7 @@
       actions.append(
         btn('Sign out', '', async () => { await api.sync.signOut(); toast('Signed out'); }),
         btn('Open notes folder', '', () => api.app.openDataFolder()),
+        close,
         btn('Sync now', 'primary', async () => { const r = await api.sync.now(); if (!r.ok) showErr(r.message); else toast('Synced'); }),
       );
       return;
@@ -401,6 +402,18 @@
     );
   }
   $('account').addEventListener('click', () => { paintDialog(); $('accountDialog').showModal(); });
+  // Clicking the dark area outside any box closes it (a press that started inside the box doesn't count,
+  // so dragging a slider past the edge won't close it).
+  for (const d of document.querySelectorAll('dialog')) {
+    let downOutside = false;
+    const outside = (e) => {
+      if (e.target !== d) return false;
+      const r = d.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    d.addEventListener('mousedown', (e) => { downOutside = outside(e); });
+    d.addEventListener('click', (e) => { if (downOutside && outside(e)) d.close(); downOutside = false; });
+  }
 
   // ---------- updates ----------
   let upd = null, version = '';
