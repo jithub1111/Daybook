@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('daybook', {
   updates: {
     status: () => ipcRenderer.invoke('update:status'),
     check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
     install: () => ipcRenderer.invoke('update:install'),
     onChange: on('update:changed'),
   },

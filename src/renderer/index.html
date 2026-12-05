@@ -113,11 +113,13 @@
 <dialog id="updDialog" aria-labelledby="updTitle">
   <form method="dialog" class="dlg">
     <h2 id="updTitle">Update Daybook?</h2>
-    <p id="updText">Do you want to update and restart Daybook?</p>
-    <p class="muted">Your notes are saved. Daybook closes for a few seconds and reopens your windows where they were.</p>
+    <p id="updText"></p>
+    <div class="updbar" id="updBar" hidden><span id="updFill"></span></div>
+    <p class="muted" id="updNote"></p>
+    <p class="err" id="updErr" hidden></p>
     <div class="dlg-actions">
-      <button class="btn" type="submit" value="later">Not now</button>
-      <button class="btn primary" type="button" id="updGo">Update and restart</button>
+      <button class="btn" type="submit" value="later" id="updLater">Not now</button>
+      <button class="btn primary" type="button" id="updGo">Download</button>
     </div>
   </form>
 </dialog>

@@ -45,6 +45,9 @@ header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border
 .brandbox { position: relative; flex: none; }
 .upd-mini { position: absolute; left: 0; top: calc(100% + 1px); font: 600 9px/1 var(--body); letter-spacing: 0.03em; color: #fff; background: #d93025; border: 0; border-radius: 3px; padding: 2px 5px; cursor: pointer; white-space: nowrap; }
 .upd-mini:hover { background: #b3261e; }
+.upd-mini[data-state="downloading"] { background: color-mix(in srgb, #d93025 70%, #ffffff); font-variant-numeric: tabular-nums; }
+.updbar { height: 8px; border-radius: 999px; background: var(--accent-soft); overflow: hidden; margin: -2px 0 2px; }
+.updbar span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .3s ease; }
 body.sticky .brandbox { display: none; }
 .brand { font-family: var(--display); font-size: 26px; line-height: 1; letter-spacing: 0.01em; }
 .brand em { color: var(--accent); }

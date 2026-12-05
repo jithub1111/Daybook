@@ -12,6 +12,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 const DIR = () => app.getPath('userData');
 let store, sync, updater;
+let updWin = null; // the window that started an update download
 let quitting = false;
 // Every Daybook window, keyed by webContents id. spec.view is one of:
 //   'all'   a full Daybook window (open as many as you like, one per monitor)
@@ -262,6 +263,7 @@ function registerIpc() {
   ipcMain.handle('sync:configure', (_e, id, secret) => { try { sync.saveConfig(id, secret); return { ok: true }; } catch (e) { return { ok: false, message: e.message }; } });
   ipcMain.handle('update:status', () => updater.status());
   ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:download', (e) => { updWin = e.sender.id; return updater.download(); });
   ipcMain.handle('update:install', () => updater.install());
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('settings:get', () => ({ startAtLogin: startAtLogin(), canStartAtLogin: canStartAtLogin() }));
@@ -285,7 +287,14 @@ app.whenReady().then(() => {
     crypt: safeStorage,
   });
   updater = new Updater({ app });
-  updater.on('status', (s) => broadcast('update:changed', s));
+  updater.on('status', (s) => {
+    broadcast('update:changed', s);
+    // Download finished while Daybook was in the background: flash the window that asked for it.
+    if (s.state === 'ready' && updWin != null) {
+      const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.id === updWin);
+      if (w && !w.isFocused()) w.flashFrame(true);
+    }
+  });
   store.on('change', () => broadcast('notes:changed'));
   sync.on('status', (s) => broadcast('sync:changed', s));
 
@@ -297,7 +306,8 @@ app.whenReady().then(() => {
   if (sync.status().signedIn) sync.syncNow().catch(() => {});
   sync.startPolling(30000);
   // Clicking into any Daybook window looks for changes from your other computers.
-  app.on('browser-window-focus', () => sync.check().catch(() => {}));
+  // It also checks for a new version if the last check was a while ago.
+  app.on('browser-window-focus', () => { sync.check().catch(() => {}); updater.maybeCheck(); });
   updater.start();
   if (canStartAtLogin()) { try { app.setLoginItemSettings({ openAtLogin: startAtLogin() }); } catch (_) {} }
   setInterval(() => { const k = dayKey(new Date()); if (k !== app._day) { app._day = k; broadcast('day:changed', k); } }, 30000);

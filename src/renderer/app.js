@@ -408,36 +408,87 @@
     if (!s.enabled) return 'Updates work in the installed app';
     switch (s.state) {
       case 'checking': return 'Checking for updates…';
+      case 'available': return 'Version ' + s.version + ' is available';
       case 'downloading': return 'Downloading version ' + s.version + '… ' + (s.percent || 0) + '%';
-      case 'ready': return 'Version ' + s.version + ' is ready to install';
+      case 'ready': return 'Version ' + s.version + ' is downloaded';
       case 'current': return 'You have the latest version';
       case 'error': return s.message;
       default: return '';
     }
   }
+  const OFFERED = ['available', 'downloading', 'ready'];
   function paintUpdate() {
     if (!upd) return;
     const b = $('update');
     b.dataset.state = upd.state;
-    // A tiny red "Update" under the name, only once the new version is downloaded and ready.
-    b.hidden = upd.state !== 'ready';
-    if (upd.state === 'ready') b.title = 'Daybook ' + upd.version + ' is ready. Click to restart on the new version.';
+    // A tiny red badge under the name while a new version is waiting: Update, then the
+    // download progress, then Restart once it is downloaded.
+    b.hidden = !OFFERED.includes(upd.state);
+    if (upd.state === 'available') { b.textContent = 'Update'; b.title = 'Daybook ' + upd.version + ' is available. Click to download it.'; }
+    if (upd.state === 'downloading') { b.textContent = '↓ ' + (upd.percent || 0) + '%'; b.title = 'Downloading Daybook ' + upd.version + '…'; }
+    if (upd.state === 'ready') { b.textContent = 'Restart'; b.title = 'Daybook ' + upd.version + ' is downloaded. Click to restart and install it.'; }
     const t = updText(upd);
     $('verText').textContent = 'Daybook ' + version + (t ? ' · ' + t : '');
     const c = $('checkUpd');
     c.hidden = !upd.enabled || upd.state === 'downloading' || upd.state === 'checking';
-    c.textContent = upd.state === 'ready' ? 'Restart now' : 'Check for updates';
+    c.textContent = upd.state === 'available' ? 'Download update' : upd.state === 'ready' ? 'Restart and install' : 'Check for updates';
+    if ($('updDialog').open) paintUpdDialog();
   }
-  // The red Update badge asks first, then restarts on the new version.
-  $('update').addEventListener('click', () => {
-    if (!upd || upd.state !== 'ready') return;
-    $('updText').textContent = 'Do you want to update to version ' + upd.version + ' and restart Daybook?';
-    $('updDialog').showModal();
-    $('updGo').focus();
+  // One dialog, three steps: download? → downloading… → restart and install?
+  let askRestart = false; // this window started the download, so it asks to restart when it is done
+  function paintUpdDialog() {
+    const s = upd || {};
+    const go = $('updGo'), later = $('updLater');
+    $('updBar').hidden = s.state !== 'downloading';
+    $('updErr').hidden = !s.message; $('updErr').textContent = s.message || '';
+    go.hidden = false; go.disabled = false;
+    if (s.state === 'available') {
+      $('updTitle').textContent = 'Update available';
+      $('updText').textContent = 'Daybook ' + s.version + ' is available (you have ' + version + '). Do you want to download it?';
+      $('updNote').textContent = 'It downloads in the background, so you can keep writing. Daybook asks before it restarts.';
+      go.textContent = s.message ? 'Try again' : 'Download'; later.textContent = 'Not now';
+    } else if (s.state === 'downloading') {
+      $('updTitle').textContent = 'Downloading update';
+      $('updText').textContent = 'Downloading Daybook ' + s.version + '… ' + (s.percent || 0) + '%';
+      $('updFill').style.width = (s.percent || 0) + '%';
+      $('updNote').textContent = 'You can close this and keep writing. Daybook will ask you to restart when the download is done.';
+      go.hidden = true; later.textContent = 'Hide';
+    } else if (s.state === 'ready') {
+      $('updTitle').textContent = 'Restart to install?';
+      $('updText').textContent = 'Daybook ' + s.version + ' is downloaded. Do you want to restart Daybook and install it now?';
+      $('updNote').textContent = 'Your notes are saved. Daybook closes for a few seconds and reopens your windows where they were.';
+      go.textContent = 'Restart and install'; later.textContent = 'Later';
+    } else {
+      $('updDialog').close();
+    }
+  }
+  function openUpdDialog() {
+    if (!upd || !OFFERED.includes(upd.state)) return;
+    if ($('accountDialog').open) $('accountDialog').close();
+    paintUpdDialog();
+    if (!$('updDialog').open) $('updDialog').showModal();
+    if (!$('updGo').hidden) $('updGo').focus();
+  }
+  $('update').addEventListener('click', openUpdDialog);
+  $('updGo').addEventListener('click', async () => {
+    if (!upd) return;
+    if (upd.state === 'available') {
+      askRestart = true;
+      upd = await api.updates.download(); paintUpdate();
+    } else if (upd.state === 'ready') {
+      $('updGo').disabled = true; $('updGo').textContent = 'Restarting…';
+      api.updates.install();
+    }
   });
-  $('updGo').addEventListener('click', () => { $('updGo').disabled = true; $('updGo').textContent = 'Restarting…'; api.updates.install(); });
+  function onUpdate(s) {
+    const was = upd && upd.state;
+    upd = s; paintUpdate();
+    // The download this window asked for is done: ask to restart and install.
+    if (s.state === 'ready' && was !== 'ready' && askRestart) { askRestart = false; openUpdDialog(); }
+    if (s.state === 'available' && s.message) askRestart = false;
+  }
   $('checkUpd').addEventListener('click', async () => {
-    if (upd && upd.state === 'ready') { api.updates.install(); return; }
+    if (upd && OFFERED.includes(upd.state)) { openUpdDialog(); return; }
     upd = await api.updates.check(); paintUpdate();
   });
   function paintSettings(s) {
@@ -689,7 +740,7 @@
     syncStatus = await api.sync.status(); paintChip();
     paintSettings(await api.app.settings());
     version = await api.app.version(); upd = await api.updates.status(); paintUpdate();
-    api.updates.onChange((s) => { upd = s; paintUpdate(); });
+    api.updates.onChange(onUpdate);
     await refresh();
     document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
     if (VIEW === 'all' || VIEW === 'today') entry.focus();

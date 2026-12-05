@@ -43,9 +43,12 @@ npm run dist:linux   # AppImage
 
 ## Updates
 
-Daybook updates itself. It checks GitHub for a newer release when it starts and every 4 hours,
-downloads it in the background, and shows a small red **Update** under the Daybook name. Click it and confirm to restart on the new version (no installer window). If you quit instead,
-the update installs as Daybook closes. You can also use File → Check for Updates.
+Daybook updates itself. It checks GitHub for a newer release when it starts, every 30 minutes,
+after the computer wakes, and when you click into a window if the last check was over 10 minutes ago.
+A new version shows a small red **Update** under the Daybook name. Click it and Daybook asks whether
+to download it; the badge shows the download progress, and when it's done Daybook asks whether to
+restart and install (no installer window). If you choose Later and quit, the update installs as
+Daybook closes. You can also use File → Check for Updates.
 
 To ship a new version: raise `version` in package.json (for example 1.1.0 to 1.2.0) and push to main.
 The Release workflow sees a version that hasn't been released, builds the installer on Windows, and
