@@ -419,9 +419,9 @@
     if (!upd) return;
     const b = $('update');
     b.dataset.state = upd.state;
-    if (upd.state === 'ready') { b.hidden = false; b.textContent = 'Restart to update'; b.title = 'Install Daybook ' + upd.version + ' and reopen'; }
-    else if (upd.state === 'downloading' && !POPOUT) { b.hidden = false; b.textContent = 'Updating… ' + (upd.percent || 0) + '%'; b.title = 'Downloading Daybook ' + upd.version; }
-    else b.hidden = true;
+    // A tiny red "Update" under the name, only once the new version is downloaded and ready.
+    b.hidden = upd.state !== 'ready';
+    if (upd.state === 'ready') b.title = 'Daybook ' + upd.version + ' is ready. Click to restart on the new version.';
     const t = updText(upd);
     $('verText').textContent = 'Daybook ' + version + (t ? ' · ' + t : '');
     const c = $('checkUpd');

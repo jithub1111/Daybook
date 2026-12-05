@@ -41,6 +41,10 @@ body {
 /* header */
 header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); }
 .bar { display: flex; align-items: center; gap: 8px; padding-block: 10px; flex-wrap: wrap; }
+.brandbox { position: relative; flex: none; }
+.upd-mini { position: absolute; left: 0; top: calc(100% + 1px); font: 600 9px/1 var(--body); letter-spacing: 0.03em; color: #fff; background: #d93025; border: 0; border-radius: 3px; padding: 2px 5px; cursor: pointer; white-space: nowrap; }
+.upd-mini:hover { background: #b3261e; }
+body.sticky .brandbox { display: none; }
 .brand { font-family: var(--display); font-size: 26px; line-height: 1; letter-spacing: 0.01em; }
 .brand em { color: var(--accent); }
 .spacer { flex: 1; }

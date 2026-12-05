@@ -11,12 +11,14 @@
 <body>
 <header class="top">
   <div class="wrap bar">
-    <div class="brand" id="brand">Day<em>book</em></div>
+    <div class="brandbox">
+      <div class="brand" id="brand">Day<em>book</em></div>
+      <button class="upd-mini" id="update" type="button" hidden>Update</button>
+    </div>
     <button class="chip" id="account" type="button" data-state="signed-out" title="Where your notes are saved">
       <span class="dot"></span><span id="accountText">On this computer</span>
     </button>
     <div class="spacer"></div>
-    <button class="btn update" id="update" type="button" hidden></button>
     <input class="search" id="search" type="search" placeholder="Search notes" aria-label="Search notes">
     <button class="btn" id="cols" type="button" aria-pressed="false" title="Show two columns side by side">Notes | Log</button>
     <button class="btn" id="colorsBtn" type="button" title="Colors, font and see-through">Style</button>
