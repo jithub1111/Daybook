@@ -9,7 +9,12 @@
   const CFG = window.DAYBOOK_WEB || {};
   const VERSION = CFG.version || 'dev'; // e.g. 1.9.0+abc1234 (the part after + changes with every publish)
   const shortV = (v) => String(v || '').split('+')[0];
-  const BASE = new URL('./', location.href).href; // the app's address, also where Google sends you back
+  const BASE = new URL('./', location.href).href; // the app's address
+  // Where Google sends you back: the exact address registered with Google (same site), else this page.
+  const REDIRECT = (() => {
+    try { const r = new URL(CFG.redirectUri); if (r.origin === location.origin) return r.href; } catch (_) {}
+    return BASE;
+  })();
   const LS = {
     get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
@@ -133,7 +138,7 @@
     async go(prompt) {
       const st = rand(16);
       LS.set('daybook.oauth', JSON.stringify({ st, prompt, at: Date.now() }));
-      const q = { client_id: this.clientId(), redirect_uri: BASE, response_type: 'token', scope: SCOPES, include_granted_scopes: 'true', state: st };
+      const q = { client_id: this.clientId(), redirect_uri: REDIRECT, response_type: 'token', scope: SCOPES, include_granted_scopes: 'true', state: st };
       if (prompt) q.prompt = prompt;
       if (this.acc && this.acc.email) q.login_hint = this.acc.email;
       await saving; // notes are on the phone before leaving the page

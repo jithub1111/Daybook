@@ -14,6 +14,15 @@ const version = process.env.DAYBOOK_WEB_VERSION || pkg.version + '+' + sha;
 // The Google "Web application" client ID for phone sign-in (not a secret).
 const clientId = process.env.DAYBOOK_WEB_CLIENT_ID || (fs.existsSync(path.join(root, 'web', 'google-client-id.txt')) ? fs.readFileSync(path.join(root, 'web', 'google-client-id.txt'), 'utf8').trim() : '');
 
+// The exact address Google sends you back to. It must match the client's "Authorized redirect URI"
+// letter for letter, so it's fixed here (GitHub Pages: https://<owner>.github.io/<Repo>/) instead of
+// taken from however the link was typed.
+let redirectUri = process.env.DAYBOOK_WEB_REDIRECT || '';
+if (!redirectUri && process.env.GITHUB_REPOSITORY) {
+  const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+  redirectUri = `https://${owner.toLowerCase()}.github.io/${repo}/`;
+}
+
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 const copy = (from, to) => { fs.mkdirSync(path.dirname(path.join(out, to)), { recursive: true }); fs.copyFileSync(from, path.join(out, to)); };
@@ -26,7 +35,7 @@ copy(path.join(root, 'src', 'shared', 'notes-core.js'), 'notes-core.js');
 const W = path.join(root, 'web');
 for (const f of ['daybook-web.js', 'web.css', 'manifest.webmanifest']) copy(path.join(W, f), f);
 for (const f of fs.readdirSync(path.join(W, 'icons'))) copy(path.join(W, 'icons', f), 'icons/' + f);
-fs.writeFileSync(path.join(out, 'config.js'), 'window.DAYBOOK_WEB = ' + JSON.stringify({ version, clientId }) + ';\n');
+fs.writeFileSync(path.join(out, 'config.js'), 'window.DAYBOOK_WEB = ' + JSON.stringify({ version, clientId, redirectUri }) + ';\n');
 fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({ version }) + '\n');
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 
