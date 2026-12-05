@@ -55,3 +55,14 @@ test('trades column: same time stamp format, move keeps the stamp, old data defa
   const legacy = { version: 1, lines: { a: { id: 'a', day: '2026-11-16', t: '2026-11-16T13:00:00.000Z', text: 'old', updated: 1 } } };
   assert.equal(merge(legacy, { version: 1, lines: {} }).lines.a.col, 'notes');
 });
+
+test('collapsing a line is saved and merges like an edit', () => {
+  const a = new Store(tmp()); const b = new Store(tmp());
+  const l = a.add('a very long line');
+  b.mergeIn(a.data);
+  a.setCollapsed(l.id, true);
+  assert.equal(a.list()[0].collapsed, true);
+  b.mergeIn(a.data);
+  assert.equal(b.list()[0].collapsed, true);
+  assert.equal(a.setCollapsed(l.id, true), false, 'no change, no save');
+});

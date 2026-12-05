@@ -109,6 +109,15 @@ ol.lines { list-style: none; margin: 0; padding: 6px 0; }
 .text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; outline: none; border-radius: 4px; }
 .text:focus { background: var(--accent-soft); box-shadow: 0 0 0 4px var(--accent-soft); }
 .acts { display: flex; gap: 2px; }
+.fold { display: none; opacity: 0; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 3px 4px; border-radius: 4px; }
+.line.long .fold { display: inline-block; }
+.line:hover .fold, .fold:focus-visible { opacity: 1; }
+.fold:hover { color: var(--accent); background: var(--accent-soft); }
+.more { display: none; flex: none; align-self: flex-end; background: var(--accent-soft); color: var(--accent); border: 0; border-radius: 4px; font-size: 11px; line-height: 1; padding: 3px 6px; cursor: pointer; margin-bottom: 3px; }
+.more:hover { filter: brightness(0.95); }
+.line.collapsed:not(.editing) .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.line.collapsed:not(.editing) .more { display: inline-block; }
+.line.collapsed .fold { opacity: 0.6; }
 .stick { opacity: 0; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 3px 4px; border-radius: 4px; }
 .line:hover .stick, .stick:focus-visible { opacity: 1; }
 .stick:hover { color: var(--accent); background: var(--accent-soft); }
@@ -221,3 +230,13 @@ body.popout header.top .wrap { max-width: none; }
   body:not(.popout) .chip { flex: 0 1 auto; min-width: 28px; }
   body:not(.popout) .brand, body:not(.popout) .btn { flex: none; }
 }
+
+/* Line buttons float over the right end of the line on hover, so text gets the full width. */
+.line { position: relative; grid-template-columns: 76px minmax(0, 1fr); }
+body.popout .line { grid-template-columns: 58px minmax(0, 1fr); }
+@media (max-width: 560px) { .line { grid-template-columns: 58px minmax(0, 1fr); } }
+.acts { position: absolute; top: 2px; right: 10px; padding: 2px; border-radius: 6px; background: var(--sheet); box-shadow: 0 0 0 1px var(--rule), 0 2px 8px rgba(0, 0, 0, 0.08); visibility: hidden; }
+.line:hover .acts, .line:focus-within .acts { visibility: visible; }
+.line.editing .acts { visibility: hidden; }
+.acts .fold, .acts .move, .acts .stick, .acts .del { opacity: 1; }
+.line.collapsed .fold { display: none; }

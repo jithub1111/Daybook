@@ -191,7 +191,8 @@
   }
 
   function lineItem(l, tagTrades) {
-    const li = el('li', 'line' + (l.id === freshId ? ' fresh' : ''));
+    const li = el('li', 'line' + (l.id === freshId ? ' fresh' : '') + (l.collapsed && !query ? ' collapsed' : ''));
+    li.dataset.id = l.id;
     const st = el('time', 'stamp', fmtTime(l.t)); st.dateTime = l.t;
     st.title = new Date(l.t).toLocaleString() + ' · drag out of the window to make a sticky note';
     tearOff(st, l.text, (at) => stickOut(l, at));
@@ -199,6 +200,14 @@
     const body = el('div', 'text-wrap');
     if (tagTrades && l.col === 'trades') body.append(el('span', 'tag-trade', nm('trades')));
     body.append(tx);
+    // Collapsed lines show two lines and a small arrow at the end that opens the rest.
+    const more = el('button', 'more', '▾'); more.type = 'button';
+    more.title = 'Show the whole line';
+    more.setAttribute('aria-label', 'Show the whole line at ' + fmtTime(l.t));
+    more.addEventListener('click', () => api.notes.collapse(l.id, false));
+    body.append(more);
+    tx.addEventListener('focus', () => li.classList.add('editing'));
+    tx.addEventListener('blur', () => li.classList.remove('editing'));
     const other = l.col === 'trades' ? 'notes' : 'trades';
     const mv = el('button', 'move', '⇄'); mv.type = 'button';
     mv.title = 'Move to ' + nm(other) + ' (keeps its time)';
@@ -211,7 +220,11 @@
     const del = el('button', 'del', '×'); del.type = 'button';
     del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
     del.addEventListener('click', async () => { await api.notes.remove(l.id); toast('Deleted'); });
-    const acts = el('span', 'acts'); acts.append(mv, stick, del);
+    const fold = el('button', 'fold', l.collapsed ? '▾' : '▴'); fold.type = 'button';
+    fold.title = l.collapsed ? 'Show the whole line' : 'Shorten to two lines';
+    fold.setAttribute('aria-label', fold.title + ' (' + fmtTime(l.t) + ')');
+    fold.addEventListener('click', () => api.notes.collapse(l.id, !l.collapsed));
+    const acts = el('span', 'acts'); acts.append(fold, mv, stick, del);
     li.append(st, body, acts);
     return li;
   }
@@ -274,10 +287,22 @@
         if (!shown) daysEl.append(emptyState('No matches', 'No notes match “' + query + '”.'));
       }
     }
+    markLong();
     if ((atBottom || freshId) && !query) scroller.scrollTop = scroller.scrollHeight;
     freshId = null;
   }
   document.addEventListener('focusout', () => { setTimeout(() => { if (render.pending) render(); }, 0); });
+
+  // Only lines taller than two lines get the shorten button.
+  function markLong() {
+    for (const li of daysEl.querySelectorAll('.line')) {
+      const tx = li.querySelector('.text');
+      const lh = parseFloat(getComputedStyle(tx).lineHeight) || 22;
+      li.classList.toggle('long', li.classList.contains('collapsed') || tx.scrollHeight > lh * 2.4);
+    }
+  }
+  let resizeT = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(markLong, 150); });
 
   async function refresh() { lines = await api.notes.list(); render(); }
 

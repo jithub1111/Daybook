@@ -8,6 +8,7 @@ Notes with a date heading for every day and a time stamp on every line.
 - Click a note to edit it; clear it to delete it, or use the × button.
 - **Windows:** File → New Window (Ctrl+N), or launching Daybook again, opens another full Daybook window, for example on a second monitor. *Pop out ↗* on a day, or dragging its date out, opens that day in its own window; you can pop out the same day as many times as you like and it stays in the main window. *Today pad ↗* (Ctrl+Shift+N) opens a small window that always shows today.
 - **Two columns:** click **Notes | Log** in the top bar to split each day into two columns, each with its own writing box. Lines in both columns get a time stamp the same way. Click a column title to rename it (names are saved per computer). Hover a line and click ⇄ to move it to the other column; it keeps its time. With one column, Log lines show a small tag.
+- **Long lines:** hover a line that runs past two lines and click ▴ to shorten it to two lines; click the small ▾ at its end to open it again. This is remembered and synced.
 - **Sticky notes:** hover a note and click ↗, or drag its time out of the window, to pop that one note out as a sticky note. It stays on top of other windows until you unpin it, and edits show everywhere. Daybook reopens all your windows where you left them.
 - **Saving:** notes are saved on your computer in `notes.json` inside the app's data folder (File → Open Notes Folder):
   - Windows: `%APPDATA%\Daybook`

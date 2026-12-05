@@ -30,6 +30,7 @@ function normalize(data) {
       updated: typeof l.updated === 'number' ? l.updated : Date.parse(l.t) || 0,
       deleted: !!l.deleted,
       col: colOf(l.col),
+      collapsed: !!l.collapsed,
     };
   }
   return out;
@@ -99,7 +100,7 @@ class Store extends EventEmitter {
     return Object.values(this.data.lines)
       .filter((l) => !l.deleted)
       .sort((a, b) => a.t.localeCompare(b.t))
-      .map(({ id, day, t, text, col }) => ({ id, day, t, text, col }));
+      .map(({ id, day, t, text, col, collapsed }) => ({ id, day, t, text, col, collapsed }));
   }
 
   // col: 'notes' (default) or 'trades'. Both columns are stamped the same way.
@@ -112,6 +113,16 @@ class Store extends EventEmitter {
     this.data.lines[id] = line;
     this.changed('local');
     return { id, day: line.day, t: line.t, text, col };
+  }
+
+  // Show a long line shortened to two lines, or in full. Synced like any other change.
+  setCollapsed(id, on) {
+    const l = this.data.lines[id];
+    if (!l || l.deleted || l.collapsed === !!on) return false;
+    l.collapsed = !!on;
+    l.updated = Math.max(Date.now(), l.updated + 1);
+    this.changed('local');
+    return true;
   }
 
   // Move a line to the other column. It keeps its original time stamp.

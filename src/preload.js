@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('daybook', {
     list: () => ipcRenderer.invoke('notes:list'),
     add: (text, col) => ipcRenderer.invoke('notes:add', text, col),
     move: (id, col) => ipcRenderer.invoke('notes:move', id, col),
+    collapse: (id, on) => ipcRenderer.invoke('notes:collapse', id, on),
     edit: (id, text) => ipcRenderer.invoke('notes:edit', id, text),
     remove: (id) => ipcRenderer.invoke('notes:remove', id),
     today: () => ipcRenderer.invoke('notes:today'),

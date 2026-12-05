@@ -163,6 +163,7 @@ function registerIpc() {
   const sender = (e) => BrowserWindow.fromWebContents(e.sender);
   ipcMain.handle('notes:list', () => store.list());
   ipcMain.handle('notes:add', (_e, text, col) => store.add(text, new Date(), col));
+  ipcMain.handle('notes:collapse', (_e, id, on) => store.setCollapsed(id, on));
   ipcMain.handle('notes:move', (_e, id, col) => store.move(id, col));
   ipcMain.handle('notes:edit', (_e, id, text) => store.edit(id, text));
   ipcMain.handle('notes:remove', (_e, id) => store.remove(id));
