@@ -20,8 +20,8 @@ let quitting = false;
 //   'day'   one day, spec.day = 'YYYY-MM-DD'
 //   'note'  one note as a sticky, spec.note = line id
 const wins = new Map();
-const SIZES = { all: { width: 820, height: 860 }, today: { width: 420, height: 560 }, day: { width: 420, height: 560 }, note: { width: 320, height: 220 } };
-const MIN = { all: [380, 420], today: [300, 240], day: [300, 240], note: [220, 130] };
+const SIZES = { all: { width: 820, height: 860 }, today: { width: 420, height: 560 }, day: { width: 420, height: 560 }, note: { width: 320, height: 220 }, starred: { width: 520, height: 680 } };
+const MIN = { all: [380, 420], today: [300, 240], day: [300, 240], note: [220, 130], starred: [300, 240] };
 
 // ---------- remembered windows ----------
 const layoutFile = () => path.join(DIR(), 'windows.json');
@@ -108,7 +108,7 @@ function lockDown(win) {
   win.once('ready-to-show', () => win.show());
 }
 function cleanSpec(spec) {
-  const view = ['all', 'today', 'day', 'note'].includes(spec && spec.view) ? spec.view : 'today';
+  const view = ['all', 'today', 'day', 'note', 'starred'].includes(spec && spec.view) ? spec.view : 'today';
   if (view === 'day' && !/^\d{4}-\d{2}-\d{2}$/.test(spec.day || '')) return { view: 'today' };
   if (view === 'note' && !spec.note) return null;
   const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null);
@@ -224,7 +224,14 @@ function registerIpc() {
   ipcMain.handle('notes:restore', (_e, id, text) => store.restore(id, text));
   ipcMain.handle('notes:today', () => dayKey(new Date()));
 
-  ipcMain.handle('win:popout', (e, spec, at) => { openWindow(spec || { view: 'today' }, at, sender(e)); });
+  ipcMain.handle('win:popout', (e, spec, at) => {
+    // There's one Starred notes window: asking again brings it to the front.
+    if (spec && spec.view === 'starred') {
+      const open = [...wins.values()].find((w) => w.spec.view === 'starred' && !w.win.isDestroyed());
+      if (open) { if (open.win.isMinimized()) open.win.restore(); open.win.show(); open.win.focus(); return; }
+    }
+    openWindow(spec || { view: 'today' }, at, sender(e));
+  });
   ipcMain.handle('win:newMain', (e) => { openWindow({ view: 'all' }, null, sender(e)); });
   ipcMain.handle('win:close', (e) => { const w = sender(e); if (w) w.close(); });
   ipcMain.handle('win:dock', (e) => { const w = sender(e); if (mainWindows().includes(w)) return; focusMain(); if (w) w.close(); });

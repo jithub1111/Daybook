@@ -41,7 +41,9 @@
 
   try { use24 = localStorage.getItem(PREF_KEY) !== '12'; } catch (_) {}
   if (POPOUT) document.body.classList.add('popout');
-  if (VIEW === 'day' || VIEW === 'note') $('composer').hidden = true;
+  if (VIEW === 'day' || VIEW === 'note' || VIEW === 'starred') $('composer').hidden = true;
+  // Starred notes: its own window on the desktop; on a phone the main screen switches to it.
+  let starredOnly = VIEW === 'starred';
   if (VIEW === 'note') document.body.classList.add('sticky');
 
   // ---------- formatting ----------
@@ -85,9 +87,10 @@
   function setTitle() {
     if (VIEW === 'today') document.title = 'Today · ' + fmtShort(today) + ' — Daybook';
     else if (VIEW === 'day') document.title = fmtDate(VIEW_DAY) + ' — Daybook';
+    else if (starredOnly) document.title = 'Starred notes — Daybook';
     else if (VIEW === 'note') { const l = lines.find((x) => x.id === VIEW_NOTE); document.title = (l ? l.text.split('\n')[0].slice(0, 40) : 'Note') + ' — Daybook'; }
     else document.title = 'Daybook';
-    if (POPOUT) $('brand').innerHTML = VIEW === 'today' ? 'Today <em>pad</em>' : 'Day<em>book</em>';
+    if (POPOUT) $('brand').innerHTML = VIEW === 'today' ? 'Today <em>pad</em>' : VIEW === 'starred' ? 'Starred <em>notes</em>' : 'Day<em>book</em>';
   }
 
   // ---------- render ----------
@@ -306,7 +309,16 @@
       else daysEl.append(emptyState(fmtDate(k), 'This day has no notes left.'));
     } else {
       const keys = [...byDay.keys()].sort();
-      if (!keys.length) {
+      if (starredOnly) {
+        let shown = 0;
+        for (const k of keys) {
+          const dl = byDay.get(k).filter((l) => l.starred && match(l));
+          if (!dl.length) continue;
+          shown++;
+          daysEl.append(dayBlock(k, dl));
+        }
+        if (!shown) daysEl.append(query ? emptyState('No matches', 'No starred notes match “' + query + '”.') : emptyState('No starred notes yet', (TOUCH ? 'Tap a note’s time' : 'Hover a note') + ' and click the yellow ★ to star it. Starred notes show up here.'));
+      } else if (!keys.length) {
         daysEl.append(emptyState('Start today’s page', 'Type a note below and press Enter. Today’s date goes at the top of the page and every line gets the time you wrote it.'));
       } else {
         let shown = 0;
@@ -818,7 +830,30 @@
     document.querySelectorAll('#settingsDialog [data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
     try { localStorage.setItem(TAB_KEY, name); } catch (_) {}
   }
-  document.querySelectorAll('#settingsDialog [data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  document.querySelectorAll('#settingsDialog [data-tab]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.tab === 'starred') { $('settingsDialog').close(); openStarred(); return; }
+    showTab(b.dataset.tab);
+  }));
+  function openStarred() {
+    if (!WEB) { api.windows.popout({ view: 'starred' }); return; }
+    setStarredOnly(true);
+  }
+  // Phone: the main screen shows only starred notes, with a bar to go back.
+  function setStarredOnly(on) {
+    starredOnly = on;
+    $('composer').hidden = on;
+    let bar = $('starBar');
+    if (on && !bar) {
+      bar = el('div', 'starbar'); bar.id = 'starBar';
+      const back = el('button', 'btn', '← All notes'); back.type = 'button';
+      back.addEventListener('click', () => setStarredOnly(false));
+      bar.append(el('span', 'starbar-title', '★ Starred notes'), back);
+      $('main').prepend(bar);
+    }
+    if (!on && bar) bar.remove();
+    setTitle(); render();
+    document.scrollingElement.scrollTop = on ? 0 : document.scrollingElement.scrollHeight;
+  }
   function openSettings(tab) {
     let last = null; try { last = localStorage.getItem(TAB_KEY); } catch (_) {}
     showTab(tab || last || 'style');

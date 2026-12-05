@@ -336,3 +336,9 @@ dialog.settings { width: min(520px, calc(100vw - 32px)); height: min(660px, calc
 .about-name { font-family: var(--display); font-size: 30px; line-height: 1; }
 .about-name em { color: var(--accent); }
 .tabpanel label.opt { color: var(--ink); }
+
+/* Starred notes: a tab in Settings that opens its own window (on a phone, the main screen switches). */
+.tabs .tab-starred { margin-left: auto; }
+.tabs .tab-starred .star-inline { font-size: 12px; }
+.starbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 760px; margin: 12px auto 0; padding: 0 16px; }
+.starbar-title { font-family: var(--display); font-size: 24px; }
