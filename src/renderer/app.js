@@ -470,11 +470,23 @@
     const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5;
   };
+  // Fonts: three come with Daybook, the rest are standard on Windows (others fall back to the default).
+  const FONTS = ['IBM Plex Sans', 'Segoe UI', 'Calibri', 'Arial', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Cambria', 'Times New Roman', 'Instrument Serif', 'Consolas', 'IBM Plex Mono', 'Segoe Print', 'Comic Sans MS'];
+  const fontStack = (f) => (f ? '"' + f + '", "IBM Plex Sans", system-ui, sans-serif' : '');
+  function fillFonts(sel, current) {
+    sel.textContent = '';
+    for (const f of FONTS) {
+      const o = el('option', null, f === 'IBM Plex Sans' ? 'IBM Plex Sans (default)' : f);
+      o.value = f; o.style.fontFamily = fontStack(f); sel.append(o);
+    }
+    sel.value = current || 'IBM Plex Sans';
+  }
   let theme = { bg: null, fg: null };
   function loadTheme() { try { theme = { bg: null, fg: null, ...JSON.parse(localStorage.getItem(THEME_KEY) || '{}') }; } catch (_) { theme = { bg: null, fg: null }; } }
   function applyTheme() {
     const r = document.documentElement.style;
     const props = ['--bg', '--sheet', '--ink', '--muted', '--rule', '--accent-soft', '--trade-soft', 'color-scheme'];
+    if (theme.font && theme.font !== 'IBM Plex Sans') r.setProperty('--body', fontStack(theme.font)); else r.removeProperty('--body');
     if (!theme.bg || !theme.fg) { props.forEach((p) => r.removeProperty(p)); return; }
     r.setProperty('--bg', theme.bg);
     r.setProperty('--ink', theme.fg);
@@ -504,37 +516,48 @@
   const cs = getComputedStyle(document.documentElement);
   function paintColorsDialog() {
     const box = $('appSwatches'); box.textContent = '';
-    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg, () => saveTheme({ bg: p.bg, fg: p.fg })));
+    for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg, () => saveTheme({ ...theme, bg: p.bg, fg: p.fg })));
+    fillFonts($('appFont'), theme.font);
     $('appBg').value = theme.bg || toHex(cs.getPropertyValue('--bg'));
     $('appFg').value = theme.fg || toHex(cs.getPropertyValue('--ink'));
   }
   function toHex(c) { c = c.trim(); return /^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff'; }
-  $('appBg').addEventListener('input', (e) => saveTheme({ bg: e.target.value, fg: theme.fg || toHex(cs.getPropertyValue('--ink')) }));
-  $('appFg').addEventListener('input', (e) => saveTheme({ bg: theme.bg || toHex(cs.getPropertyValue('--bg')), fg: e.target.value }));
-  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null }));
+  $('appFont').addEventListener('change', (e) => saveTheme({ ...theme, font: e.target.value }));
+  $('appBg').addEventListener('input', (e) => saveTheme({ ...theme, bg: e.target.value, fg: theme.fg || toHex(cs.getPropertyValue('--ink')) }));
+  $('appFg').addEventListener('input', (e) => saveTheme({ ...theme, bg: theme.bg || toHex(cs.getPropertyValue('--bg')), fg: e.target.value }));
+  $('appReset').addEventListener('click', () => saveTheme({ bg: null, fg: null, font: null }));
   window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { loadTheme(); applyTheme(); if ($('colorsDialog').open) paintColorsDialog(); } });
   loadTheme(); applyTheme();
 
   // Sticky note colors: each sticky keeps its own, saved with the window.
-  let stickyStyle = { bg: params.get('bg') || STICKY_PRESETS[0].bg, fg: params.get('fg') || STICKY_PRESETS[0].fg };
+  let stickyStyle = { bg: params.get('bg') || STICKY_PRESETS[0].bg, fg: params.get('fg') || STICKY_PRESETS[0].fg, font: params.get('font') || null };
   function applySticky() {
     document.body.style.setProperty('--note', stickyStyle.bg);
     document.body.style.setProperty('--note-ink', stickyStyle.fg);
     document.body.style.setProperty('--note-muted', 'color-mix(in srgb, ' + stickyStyle.fg + ' 65%, ' + stickyStyle.bg + ')');
     $('stBg').value = stickyStyle.bg; $('stFg').value = stickyStyle.fg;
+    if (stickyStyle.font) document.body.style.setProperty('--body', fontStack(stickyStyle.font)); else document.body.style.removeProperty('--body');
+    if ($('stFont').options.length === 0 || $('stFont').value !== (stickyStyle.font || 'IBM Plex Sans')) fillFonts($('stFont'), stickyStyle.font);
     const box = $('stickySwatches'); box.textContent = '';
-    for (const p of STICKY_PRESETS) box.append(swatch(p, p.bg === stickyStyle.bg && p.fg === stickyStyle.fg, () => setSticky({ bg: p.bg, fg: p.fg })));
+    for (const p of STICKY_PRESETS) box.append(swatch(p, p.bg === stickyStyle.bg && p.fg === stickyStyle.fg, () => setSticky({ ...stickyStyle, bg: p.bg, fg: p.fg })));
   }
   function setSticky(s) { stickyStyle = s; applySticky(); api.windows.setStyle(s); }
   $('stBg').addEventListener('input', (e) => setSticky({ ...stickyStyle, bg: e.target.value }));
   $('stFg').addEventListener('input', (e) => setSticky({ ...stickyStyle, fg: e.target.value }));
+  $('stFont').addEventListener('change', (e) => setSticky({ ...stickyStyle, font: e.target.value === 'IBM Plex Sans' ? null : e.target.value }));
+
+  // Zoom: per window, remembered. Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+mouse wheel work too.
+  const paintZoom = (z) => document.querySelectorAll('.zoom .zval').forEach((b) => { b.textContent = Math.round(z * 100) + '%'; });
+  document.querySelectorAll('.zoom [data-zoom]').forEach((b) => b.addEventListener('click', async () => paintZoom(await api.windows.zoom(Number(b.dataset.zoom)))));
+  api.windows.onZoom(paintZoom);
+  api.windows.zoom(null).then(paintZoom);
   if (VIEW === 'note') applySticky();
 
   $('colorsBtn').addEventListener('click', () => {
     if (VIEW === 'note') { const bar = $('stickyColors'); bar.hidden = !bar.hidden; $('colorsBtn').setAttribute('aria-pressed', String(!bar.hidden)); return; }
     paintColorsDialog(); $('colorsDialog').showModal();
   });
-  if (VIEW === 'note') $('colorsBtn').textContent = 'Color';
+
 
   // See-through slider, for this window only.
   function wireOpacity(slider, pct) {

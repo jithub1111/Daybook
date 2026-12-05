@@ -19,8 +19,13 @@
     <button class="btn update" id="update" type="button" hidden></button>
     <input class="search" id="search" type="search" placeholder="Search notes" aria-label="Search notes">
     <button class="btn" id="cols" type="button" aria-pressed="false" title="Show two columns side by side">Notes | Log</button>
-    <button class="btn" id="colorsBtn" type="button" title="Change colors">Colors</button>
+    <button class="btn" id="colorsBtn" type="button" title="Colors, font and see-through">Style</button>
     <button class="btn" id="fmt" type="button" title="Switch between 12-hour and 24-hour time">24h</button>
+    <div class="zoom" id="zoomTop" role="group" aria-label="Zoom">
+      <button class="btn" type="button" data-zoom="-1" title="Zoom out (Ctrl+-)" aria-label="Zoom out">−</button>
+      <button class="btn zval" type="button" data-zoom="0" title="Back to 100% (Ctrl+0)">100%</button>
+      <button class="btn" type="button" data-zoom="1" title="Zoom in (Ctrl+=)" aria-label="Zoom in">+</button>
+    </div>
     <button class="btn main-only" id="newWin" type="button" title="Open another Daybook window, for example on another monitor (Ctrl+N)">New window</button>
     <button class="btn main-only" id="pad" type="button" title="Open today in a small window of its own (Ctrl+Shift+N)">Today pad ↗</button>
     <button class="btn pop-only" id="pin" type="button" aria-pressed="false" title="Keep this window above other windows">Pin</button>
@@ -34,6 +39,12 @@
   <div class="wrap custom">
     <label>Paper <input type="color" id="stBg"></label>
     <label>Text <input type="color" id="stFg"></label>
+    <label>Font <select id="stFont" class="fontsel"></select></label>
+    <div class="zoom" role="group" aria-label="Zoom">
+      <button class="btn" type="button" data-zoom="-1" aria-label="Zoom out">−</button>
+      <button class="btn zval" type="button" data-zoom="0" title="Back to 100%">100%</button>
+      <button class="btn" type="button" data-zoom="1" aria-label="Zoom in">+</button>
+    </div>
     <label class="see">See-through <input type="range" id="stOpacity" min="20" max="100" step="5" value="100"> <span class="pct" id="stOpacityPct">100%</span></label>
   </div>
 </div>
@@ -73,17 +84,18 @@
 
 <dialog id="colorsDialog" aria-labelledby="colTitle">
   <form method="dialog" class="dlg">
-    <h2 id="colTitle">Colors</h2>
-    <p class="muted">Applies to every Daybook window on this computer. Sticky notes have their own colors: open a sticky and click Color.</p>
+    <h2 id="colTitle">Style</h2>
+    <p class="muted">Colors and font apply to every Daybook window on this computer. Sticky notes have their own: open a sticky and click Style.</p>
     <div class="swatches big" id="appSwatches"></div>
     <div class="custom">
       <label>Background <input type="color" id="appBg"></label>
       <label>Text <input type="color" id="appFg"></label>
+      <label>Font <select id="appFont" class="fontsel"></select></label>
     </div>
     <label class="see">This window’s see-through <input type="range" id="winOpacity" min="20" max="100" step="5" value="100"> <span class="pct" id="winOpacityPct">100%</span></label>
     <p class="muted">Each window keeps its own see-through level. Lower it to see what’s behind the window.</p>
     <div class="dlg-actions">
-      <button class="btn" type="button" id="appReset">Use default colors</button>
+      <button class="btn" type="button" id="appReset">Use default colors and font</button>
       <button class="btn primary" type="submit">Done</button>
     </div>
   </form>

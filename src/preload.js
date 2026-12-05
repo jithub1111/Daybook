@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('daybook', {
     close: () => ipcRenderer.invoke('win:close'),
     dock: () => ipcRenderer.invoke('win:dock'),
     pin: (on) => ipcRenderer.invoke('win:pin', on),
+    zoom: (step) => ipcRenderer.invoke('win:zoom', step),
+    onZoom: on('zoom:changed'),
     opacity: (v) => ipcRenderer.invoke('win:opacity', v),
     setStyle: (style) => ipcRenderer.invoke('win:setStyle', style),
     isPinned: () => ipcRenderer.invoke('win:isPinned'),

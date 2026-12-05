@@ -28,6 +28,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+body { overflow-x: hidden; }
 body {
   background: var(--bg); color: var(--ink);
   font-family: var(--body); font-size: 15px; line-height: 1.55;
@@ -223,6 +224,19 @@ dialog::backdrop { background: rgba(10, 14, 20, 0.45); }
 .see .pct { font-variant-numeric: tabular-nums; color: var(--muted); width: 3.5em; text-align: right; }
 .swatchbar .see { color: var(--note-ink); font-size: 12px; flex-basis: 100%; }
 .swatchbar .see .pct { color: var(--note-muted); }
+.zoom { display: inline-flex; flex: none; }
+.zoom .btn { border-radius: 0; margin-left: -1px; padding: 6px 9px; font-variant-numeric: tabular-nums; }
+.zoom .btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.zoom .btn:last-child { border-radius: 0 6px 6px 0; }
+.zoom .zval { min-width: 3.6em; color: var(--muted); }
+.fontsel { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); color: var(--ink); max-width: 180px; }
+body.sticky .zoom-top, body.sticky #zoomTop { display: none; }
+.swatchbar .zoom .btn { background: transparent; color: var(--note-ink); border-color: color-mix(in srgb, var(--note-ink) 20%, transparent); padding: 2px 8px; font-size: 12px; }
+.swatchbar .zoom .zval { color: var(--note-muted); }
+.swatchbar .fontsel { background: transparent; color: var(--note-ink); border-color: color-mix(in srgb, var(--note-ink) 20%, transparent); font-size: 12px; }
+.swatchbar .fontsel option { color: #111; background: #fff; }
+body.sticky header.top { border-bottom-color: transparent; }
+body.sticky .swatchbar { -webkit-app-region: no-drag; }
 .swatchbar { background: var(--note, var(--bg)); border-bottom: 1px solid color-mix(in srgb, var(--note-ink, var(--ink)) 12%, transparent); padding-block: 8px; display: flex; flex-direction: column; gap: 6px; }
 .swatchbar .wrap { padding-inline: 12px; }
 .swatchbar .swatch { color: var(--note-ink); }
@@ -248,7 +262,7 @@ dialog::backdrop { background: rgba(10, 14, 20, 0.45); }
 /* Keep the top bar on one line in normal-width windows: the search box and status shrink first. */
 header.top .wrap { max-width: 1180px; }
 body.popout header.top .wrap { max-width: none; }
-@media (min-width: 701px) {
+@media (min-width: 960px) {
   body:not(.popout) .bar { flex-wrap: nowrap; }
   body:not(.popout) .chip { flex: 0 1 auto; min-width: 28px; }
   body:not(.popout) .brand, body:not(.popout) .btn { flex: none; }

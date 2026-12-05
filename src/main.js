@@ -52,6 +52,21 @@ function onScreen(b) {
   return visible ? b : null;
 }
 
+// ---------- zoom (per window, remembered) ----------
+const ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+function setZoom(wc, step) {
+  if (!wc || wc.isDestroyed()) return 1;
+  const cur = wc.getZoomFactor();
+  let next = 1;
+  if (step > 0) next = ZOOMS.find((z) => z > cur + 0.001) || ZOOMS[ZOOMS.length - 1];
+  else if (step < 0) next = [...ZOOMS].reverse().find((z) => z < cur - 0.001) || ZOOMS[0];
+  wc.setZoomFactor(next);
+  const w = wins.get(wc.id);
+  if (w) { const { zoom, ...rest } = w.spec; w.spec = Math.abs(next - 1) > 0.001 ? { ...rest, zoom: next } : rest; saveLayout(); }
+  wc.send('zoom:changed', next);
+  return next;
+}
+
 // ---------- settings ----------
 const settingsFile = () => path.join(DIR(), 'settings.json');
 function readSettings() { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) || {}; } catch (_) { return {}; } }
@@ -96,10 +111,14 @@ function cleanSpec(spec) {
   if (view === 'day' && !/^\d{4}-\d{2}-\d{2}$/.test(spec.day || '')) return { view: 'today' };
   if (view === 'note' && !spec.note) return null;
   const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null);
-  const style = view === 'note' && spec.style && hex(spec.style.bg) && hex(spec.style.fg) ? { style: { bg: spec.style.bg, fg: spec.style.fg } } : {};
+  const st = spec.style || {};
+  const font = typeof st.font === 'string' && /^[A-Za-z0-9 ]{1,40}$/.test(st.font) ? { font: st.font } : {};
+  const style = view === 'note' && hex(st.bg) && hex(st.fg) ? { style: { bg: st.bg, fg: st.fg, ...font } } : {};
+  const z = Number(spec.zoom);
+  const zoom = Number.isFinite(z) && z >= 0.5 && z <= 2.5 && Math.abs(z - 1) > 0.001 ? { zoom: Math.round(z * 100) / 100 } : {};
   const op = Number(spec.opacity);
   const opacity = Number.isFinite(op) && op >= 0.2 && op < 1 ? { opacity: Math.round(op * 100) / 100 } : {};
-  return { ...opacity, view, ...(view === 'day' ? { day: spec.day } : {}), ...(view === 'note' ? { note: String(spec.note) } : {}), ...style };
+  return { ...zoom, ...opacity, view, ...(view === 'day' ? { day: spec.day } : {}), ...(view === 'note' ? { note: String(spec.note) } : {}), ...style };
 }
 const mainWindows = () => [...wins.values()].filter((w) => w.spec.view === 'all' && !w.win.isDestroyed()).map((w) => w.win);
 
@@ -117,14 +136,17 @@ function openWindow(spec, at, from) {
     if (!onScreen(bounds)) delete bounds.x, delete bounds.y;
   }
   const onTop = spec.onTop != null ? !!spec.onTop : clean.view === 'note';
-  const win = new BrowserWindow(baseOptions({ ...bounds, minWidth: MIN[clean.view][0], minHeight: MIN[clean.view][1], alwaysOnTop: onTop }));
+  // Sticky notes have no system title bar: the note's own top strip is the handle, so the whole note is its color.
+  const win = new BrowserWindow(baseOptions({ ...bounds, minWidth: MIN[clean.view][0], minHeight: MIN[clean.view][1], alwaysOnTop: onTop, ...(clean.view === 'note' ? { frame: false, backgroundColor: (clean.style && clean.style.bg) || '#fff4b8' } : {}) }));
   lockDown(win);
   const id = win.webContents.id;
   wins.set(id, { win, spec: clean });
-  const { style, opacity, ...q } = clean;
+  const { style, opacity, zoom, ...q } = clean;
+  if (zoom) win.webContents.once('did-finish-load', () => { win.webContents.setZoomFactor(zoom); win.webContents.send('zoom:changed', zoom); });
+  win.webContents.on('zoom-changed', (_e, dir) => setZoom(win.webContents, dir === 'in' ? 1 : -1));
   if (onTop) win.setAlwaysOnTop(true, 'floating');
   if (clean.opacity) win.setOpacity(clean.opacity);
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...q, ...(style ? { bg: style.bg, fg: style.fg } : {}), popout: clean.view === 'all' ? '0' : '1' } });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...q, ...(style ? { bg: style.bg, fg: style.fg, ...(style.font ? { font: style.font } : {}) } : {}), popout: clean.view === 'all' ? '0' : '1' } });
   win.on('resize', saveLayout);
   win.on('move', saveLayout);
   if (clean.view === 'all') win.on('close', () => { if (mainWindows().length === 1) writeLayout(); });
@@ -158,7 +180,7 @@ function buildMenu() {
       submenu: [
         { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => openWindow({ view: 'all' }, null, BrowserWindow.getFocusedWindow()) },
         { label: 'New Today Pad', accelerator: 'CmdOrCtrl+Shift+N', click: () => openWindow({ view: 'today' }, null, BrowserWindow.getFocusedWindow()) },
-        { label: 'Show Main Window', accelerator: 'CmdOrCtrl+0', click: () => focusMain() },
+        { label: 'Show Main Window', accelerator: 'CmdOrCtrl+Shift+0', click: () => focusMain() },
         { type: 'separator' },
         { label: 'Open Notes Folder', click: () => shell.openPath(DIR()) },
         { label: 'Sync Now', accelerator: 'CmdOrCtrl+R', click: () => sync.syncNow().catch(() => {}) },
@@ -174,7 +196,10 @@ function buildMenu() {
       submenu: [
         { label: 'Find', accelerator: 'CmdOrCtrl+F', click: (_, w) => w && w.webContents.send('ui:find') },
         { type: 'separator' },
-        { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: (_, w) => w && setZoom(w.webContents, 1) },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', visible: false, click: (_, w) => w && setZoom(w.webContents, 1) },
+        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: (_, w) => w && setZoom(w.webContents, -1) },
+        { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: (_, w) => w && setZoom(w.webContents, 0) },
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]),
@@ -201,6 +226,7 @@ function registerIpc() {
   ipcMain.handle('win:close', (e) => { const w = sender(e); if (w) w.close(); });
   ipcMain.handle('win:dock', (e) => { const w = sender(e); if (mainWindows().includes(w)) return; focusMain(); if (w) w.close(); });
   // See-through: 1 is solid, lower lets what's behind the window show through. Saved with the window.
+  ipcMain.handle('win:zoom', (e, step) => (step == null ? e.sender.getZoomFactor() : setZoom(e.sender, step)));
   ipcMain.handle('win:opacity', (e, v) => {
     const w = wins.get(e.sender.id); if (!w) return 1;
     if (v != null) {
