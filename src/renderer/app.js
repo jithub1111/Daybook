@@ -1,6 +1,9 @@
 'use strict';
 (function () {
   const api = window.daybook;
+  // The phone version (a web app) runs this same code with its own window.daybook.
+  const WEB = api.platform === 'web';
+  const TOUCH = !!(window.matchMedia && matchMedia('(hover: none)').matches);
   const params = new URLSearchParams(location.search);
   const VIEW = params.get('view') || 'all'; // all | today | day | note
   const VIEW_NOTE = params.get('note');
@@ -103,6 +106,7 @@
 
   // Drag something out of the window and let go outside it: call fn with the screen point.
   function tearOff(handle, label, fn) {
+    if (WEB) return; // no separate windows on a phone
     handle.draggable = true;
     handle.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', label); e.dataTransfer.effectAllowed = 'move'; });
     handle.addEventListener('dragend', (e) => {
@@ -148,7 +152,7 @@
     cp.addEventListener('click', () => copyDay(k));
     tools.append(cp);
     // Every pop-out is a new window, so the same day can be open in several places at once.
-    const pop = el('button', 'linkbtn', 'Pop out ↗'); pop.type = 'button'; pop.title = 'Open this day in another window';
+    const pop = el('button', 'linkbtn pop-day', 'Pop out ↗'); pop.type = 'button'; pop.title = 'Open this day in another window';
     pop.addEventListener('click', () => popOut(k));
     tools.append(pop);
     tearOff(head, fmtDate(k), (at) => popOut(k, at));
@@ -246,6 +250,12 @@
     star.setAttribute('aria-pressed', String(!!l.starred));
     star.addEventListener('click', async () => { await api.notes.star(l.id, !l.starred); toast(l.starred ? 'Star removed' : 'Starred'); });
     const acts = el('span', 'acts'); acts.append(star, fold, mv, stick, del);
+    // Touch screens have no hover: tap the time to show the line's buttons.
+    if (TOUCH) st.addEventListener('click', () => {
+      const on = !li.classList.contains('show-acts');
+      daysEl.querySelectorAll('.line.show-acts').forEach((x) => x.classList.remove('show-acts'));
+      li.classList.toggle('show-acts', on);
+    });
     li.append(st, body, acts);
     return li;
   }
@@ -383,6 +393,18 @@
       return;
     }
 
+    if (!s.configured && WEB) {
+      body.append(el('p', null, 'Your notes are saved on this phone. To also sync them with your computers, Daybook needs its Google sign-in key for phones (a Web client ID). You only do this once.'));
+      const idL = el('label', null, 'Web client ID'); const id = el('input'); id.id = 'clientId'; id.placeholder = '1234-abc.apps.googleusercontent.com'; idL.append(id);
+      body.append(idL);
+      showErr('');
+      actions.append(btn('Save', 'primary', async () => {
+        const r = await api.sync.configure(id.value, '');
+        if (!r.ok) { showErr(r.message); return; }
+        syncStatus = await api.sync.status(); paintDialog(); paintChip();
+      }));
+      return;
+    }
     if (!s.configured) {
       body.append(el('p', null, 'Your notes are saved on this computer. To also sync them to your Google account, Daybook needs a Google sign-in key. You only do this once.'));
       const steps = el('ol');
@@ -458,7 +480,7 @@
     m.classList.toggle('red', offered);
     if (upd.state === 'available') { m.textContent = 'Update'; m.title = 'Daybook ' + upd.version + ' is available. Click to download it.'; }
     else if (upd.state === 'downloading') { m.textContent = '↓ ' + (upd.percent || 0) + '%'; m.title = 'Downloading Daybook ' + upd.version + '…'; }
-    else if (upd.state === 'ready') { m.textContent = 'Restart'; m.title = 'Daybook ' + upd.version + ' is downloaded. Click to restart and install it.'; }
+    else if (upd.state === 'ready') { m.textContent = WEB ? 'Update' : 'Restart'; m.title = WEB ? 'A new version of Daybook is ready. Tap to update.' : 'Daybook ' + upd.version + ' is downloaded. Click to restart and install it.'; }
     else {
       m.textContent = manualCheck ? 'Checking…' : checkNote || 'Check for updates';
       m.title = upd.state === 'error' && checkNote ? upd.message : 'Check for a new version of Daybook';
@@ -467,7 +489,7 @@
     $('verText').textContent = 'Daybook ' + version + (t ? ' · ' + t : '');
     const c = $('checkUpd');
     c.hidden = !upd.enabled || upd.state === 'downloading' || upd.state === 'checking';
-    c.textContent = upd.state === 'available' ? 'Download update' : upd.state === 'ready' ? 'Restart and install' : 'Check for updates';
+    c.textContent = upd.state === 'available' ? 'Download update' : upd.state === 'ready' ? (WEB ? 'Update now' : 'Restart and install') : 'Check for updates';
     if ($('updDialog').open) paintUpdDialog();
   }
   // One dialog, three steps: download? → downloading… → restart and install?
@@ -489,6 +511,11 @@
       $('updFill').style.width = (s.percent || 0) + '%';
       $('updNote').textContent = 'You can close this and keep writing. Daybook will ask you to restart when the download is done.';
       go.hidden = true; later.textContent = 'Hide';
+    } else if (s.state === 'ready' && WEB) {
+      $('updTitle').textContent = 'Update Daybook?';
+      $('updText').textContent = 'A new version of Daybook is ready' + (s.version && s.version !== 'new' ? ' (' + s.version + ')' : '') + '. Update now?';
+      $('updNote').textContent = 'Your notes are saved. Daybook reloads in a second.';
+      go.textContent = 'Update now'; later.textContent = 'Later';
     } else if (s.state === 'ready') {
       $('updTitle').textContent = 'Restart to install?';
       $('updText').textContent = 'Daybook ' + s.version + ' is downloaded. Do you want to restart Daybook and install it now?';
@@ -531,7 +558,7 @@
       askRestart = true;
       upd = await api.updates.download(); paintUpdate();
     } else if (upd.state === 'ready') {
-      $('updGo').disabled = true; $('updGo').textContent = 'Restarting…';
+      $('updGo').disabled = true; $('updGo').textContent = WEB ? 'Updating…' : 'Restarting…';
       api.updates.install();
     }
   });

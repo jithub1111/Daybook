@@ -43,6 +43,23 @@ npm run dist:mac     # run on a Mac
 npm run dist:linux   # AppImage
 ```
 
+## On your phone (Android and iPhone)
+
+Open **https://jithub1111.github.io/Daybook/** in Safari (iPhone) or Chrome (Android) and add it to your Home Screen:
+- **iPhone:** tap **Share**, then **Add to Home Screen**.
+- **Android:** tap **Install** in the banner, or the browser menu ⋮ → **Install app** / **Add to Home screen**.
+
+It gets its own icon, opens full screen and works offline. It's the same Daybook (same look, stars, two columns, styles);
+tap a note's time to see its buttons. In Settings → Sync, sign in with the same Google account as your computers to get
+the same notes everywhere. New versions download by themselves: the small tag under the sync status turns red and says
+**Update**; tap it (or close and reopen Daybook) to switch.
+
+The phone version is built from the desktop screen code by `scripts/build-web.js` (plus `web/`) and published to the
+`gh-pages` branch by `.github/workflows/pages.yml` on every push to `main`. Phone sign-in needs a Google OAuth client of type
+**Web application** in the same Google Cloud project as the desktop client (authorized JavaScript origin
+`https://jithub1111.github.io`, redirect URI `https://jithub1111.github.io/Daybook/`); put its client ID in
+`web/google-client-id.txt`. Both clients share the same Drive "app data" folder because they're in the same project.
+
 ## Updates
 
 Daybook updates itself. It checks GitHub for a newer release when it starts, every 5 minutes,
