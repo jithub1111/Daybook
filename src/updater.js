@@ -46,7 +46,8 @@ class Updater extends EventEmitter {
 
   install() {
     if (this.state.state !== 'ready') return false;
-    setImmediate(() => this.au.quitAndInstall(false, true));
+    // Silent install: no installer window, Daybook just closes and reopens on the new version.
+    setImmediate(() => this.au.quitAndInstall(true, true));
     return true;
   }
 }
