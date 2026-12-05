@@ -52,6 +52,25 @@ function onScreen(b) {
   return visible ? b : null;
 }
 
+// ---------- settings ----------
+const settingsFile = () => path.join(DIR(), 'settings.json');
+function readSettings() { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) || {}; } catch (_) { return {}; } }
+function writeSettings(patch) {
+  const s = { ...readSettings(), ...patch };
+  try { fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 1)); } catch (_) {}
+  return s;
+}
+// Start Daybook when the computer starts, so sticky notes and other windows come back after a reboot.
+// On by default in the installed app; the person can turn it off from File or the settings panel.
+const canStartAtLogin = () => app.isPackaged && (process.platform === 'win32' || process.platform === 'darwin');
+function startAtLogin() { return canStartAtLogin() && readSettings().startAtLogin !== false; }
+function applyStartAtLogin(on) {
+  writeSettings({ startAtLogin: !!on });
+  if (canStartAtLogin()) { try { app.setLoginItemSettings({ openAtLogin: !!on }); } catch (_) {} }
+  buildMenu();
+  broadcast('settings:changed', { startAtLogin: startAtLogin(), canStartAtLogin: canStartAtLogin() });
+}
+
 // ---------- windows ----------
 const bg = () => (nativeTheme.shouldUseDarkColors ? '#11151b' : '#eef1f4');
 function baseOptions(extra) {
@@ -136,6 +155,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Open Notes Folder', click: () => shell.openPath(DIR()) },
         { label: 'Sync Now', accelerator: 'CmdOrCtrl+R', click: () => sync.syncNow().catch(() => {}) },
+        ...(canStartAtLogin() ? [{ label: 'Start Daybook When Computer Starts', type: 'checkbox', checked: startAtLogin(), click: (item) => applyStartAtLogin(item.checked) }] : []),
         { label: 'Check for Updates…', click: () => { updater.check(); focusMain().webContents.send('ui:showUpdate'); } },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' },
@@ -186,6 +206,8 @@ function registerIpc() {
   ipcMain.handle('update:check', () => updater.check());
   ipcMain.handle('update:install', () => updater.install());
   ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('settings:get', () => ({ startAtLogin: startAtLogin(), canStartAtLogin: canStartAtLogin() }));
+  ipcMain.handle('settings:startAtLogin', (_e, on) => { applyStartAtLogin(on); return startAtLogin(); });
   ipcMain.handle('app:openDataFolder', () => shell.openPath(DIR()));
   ipcMain.handle('app:openSetupGuide', () => shell.openExternal('https://console.cloud.google.com/apis/credentials'));
 }
@@ -216,6 +238,7 @@ app.whenReady().then(() => {
   for (const w of layout) openWindow(w);
   if (sync.status().signedIn) sync.syncNow().catch(() => {});
   updater.start();
+  if (canStartAtLogin()) { try { app.setLoginItemSettings({ openAtLogin: startAtLogin() }); } catch (_) {} }
   setInterval(() => { const k = dayKey(new Date()); if (k !== app._day) { app._day = k; broadcast('day:changed', k); } }, 30000);
   app._day = dayKey(new Date());
 });

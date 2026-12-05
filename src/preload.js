@@ -45,6 +45,9 @@ contextBridge.exposeInMainWorld('daybook', {
   },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
+    settings: () => ipcRenderer.invoke('settings:get'),
+    setStartAtLogin: (on) => ipcRenderer.invoke('settings:startAtLogin', on),
+    onSettings: on('settings:changed'),
     openDataFolder: () => ipcRenderer.invoke('app:openDataFolder'),
     openSetupGuide: () => ipcRenderer.invoke('app:openSetupGuide'),
   },

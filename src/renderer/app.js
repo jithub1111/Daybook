@@ -433,6 +433,15 @@
     if (upd && upd.state === 'ready') { api.updates.install(); return; }
     upd = await api.updates.check(); paintUpdate();
   });
+  function paintSettings(s) {
+    $('startOpt').hidden = !s.canStartAtLogin;
+    $('startAtLogin').checked = !!s.startAtLogin;
+  }
+  $('startAtLogin').addEventListener('change', async (e) => {
+    const on = await api.app.setStartAtLogin(e.target.checked);
+    toast(on ? 'Daybook will start with your computer' : 'Daybook won’t start with your computer');
+  });
+  api.app.onSettings(paintSettings);
   api.ui.onShowUpdate(() => { paintDialog(); $('accountDialog').showModal(); });
 
   // ---------- composer: one writing box per column, each stamps its line with the current time ----------
@@ -499,6 +508,7 @@
     setTitle(); paintFmt(); paintCols(); paintNames(); tick(); setInterval(tick, 10000);
     if (POPOUT) $('pin').setAttribute('aria-pressed', String(await api.windows.isPinned()));
     syncStatus = await api.sync.status(); paintChip();
+    paintSettings(await api.app.settings());
     version = await api.app.version(); upd = await api.updates.status(); paintUpdate();
     api.updates.onChange((s) => { upd = s; paintUpdate(); });
     await refresh();
