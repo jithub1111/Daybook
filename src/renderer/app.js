@@ -432,14 +432,20 @@
   const OFFERED = ['available', 'downloading', 'ready'];
   function paintUpdate() {
     if (!upd) return;
-    const b = $('update');
-    b.dataset.state = upd.state;
-    // A tiny red badge under the name while a new version is waiting: Update, then the
-    // download progress, then Restart once it is downloaded.
-    b.hidden = !OFFERED.includes(upd.state);
-    if (upd.state === 'available') { b.textContent = 'Update'; b.title = 'Daybook ' + upd.version + ' is available. Click to download it.'; }
-    if (upd.state === 'downloading') { b.textContent = '↓ ' + (upd.percent || 0) + '%'; b.title = 'Downloading Daybook ' + upd.version + '…'; }
-    if (upd.state === 'ready') { b.textContent = 'Restart'; b.title = 'Daybook ' + upd.version + ' is downloaded. Click to restart and install it.'; }
+    // One tiny tag under the sync status: a white "Check for updates" that checks when clicked,
+    // which turns into a red badge while a new version is waiting: Update, the download %, then Restart.
+    const m = $('checkMini');
+    const offered = OFFERED.includes(upd.state);
+    m.hidden = !upd.enabled;
+    m.dataset.state = upd.state;
+    m.classList.toggle('red', offered);
+    if (upd.state === 'available') { m.textContent = 'Update'; m.title = 'Daybook ' + upd.version + ' is available. Click to download it.'; }
+    else if (upd.state === 'downloading') { m.textContent = '↓ ' + (upd.percent || 0) + '%'; m.title = 'Downloading Daybook ' + upd.version + '…'; }
+    else if (upd.state === 'ready') { m.textContent = 'Restart'; m.title = 'Daybook ' + upd.version + ' is downloaded. Click to restart and install it.'; }
+    else {
+      m.textContent = manualCheck ? 'Checking…' : checkNote || 'Check for updates';
+      m.title = upd.state === 'error' && checkNote ? upd.message : 'Check for a new version of Daybook';
+    }
     const t = updText(upd);
     $('verText').textContent = 'Daybook ' + version + (t ? ' · ' + t : '');
     const c = $('checkUpd');
@@ -482,7 +488,26 @@
     if (!$('updDialog').open) $('updDialog').showModal();
     if (!$('updGo').hidden) $('updGo').focus();
   }
-  $('update').addEventListener('click', openUpdDialog);
+  // Clicking "Check for updates" checks now and says "Up to date" for a moment, or the red Update badge appears.
+  let manualCheck = false, checkNote = '', noteT = null;
+  function showNote(text) {
+    checkNote = text; clearTimeout(noteT);
+    noteT = setTimeout(() => { checkNote = ''; paintUpdate(); }, 4000);
+  }
+  function finishManual(s) {
+    if (!manualCheck || s.state === 'checking') return;
+    manualCheck = false;
+    if (s.state === 'current') showNote('Up to date');
+    else if (s.state === 'error') showNote('Couldn’t check');
+    // A new version: the text turns into the red Update badge, same as when Daybook finds it by itself.
+  }
+  $('checkMini').addEventListener('click', async () => {
+    if (upd && OFFERED.includes(upd.state)) { openUpdDialog(); return; }
+    if (manualCheck) return;
+    manualCheck = true; checkNote = ''; paintUpdate();
+    const s = await api.updates.check();
+    upd = s; finishManual(s); paintUpdate();
+  });
   $('updGo').addEventListener('click', async () => {
     if (!upd) return;
     if (upd.state === 'available') {
@@ -495,7 +520,7 @@
   });
   function onUpdate(s) {
     const was = upd && upd.state;
-    upd = s; paintUpdate();
+    upd = s; finishManual(s); paintUpdate();
     // The download this window asked for is done: ask to restart and install.
     if (s.state === 'ready' && was !== 'ready' && askRestart) { askRestart = false; openUpdDialog(); }
     if (s.state === 'available' && s.message) askRestart = false;

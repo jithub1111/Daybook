@@ -1,14 +1,14 @@
 'use strict';
 // In-app updates. New versions are published as GitHub releases. Daybook checks on its own
-// (at start-up, every 30 minutes, after the computer wakes, and when you click into a window
-// if it has been a while). A new version shows a red "Update" badge: clicking it asks to
+// (at start-up, every 5 minutes, after the computer wakes, and when you click into a window
+// if it has been 2 minutes since the last check). A new version shows a red "Update" badge: clicking it asks to
 // download, and once the download is done Daybook asks to restart and install.
 // If the person quits instead of restarting, a downloaded update installs on the way out.
 
 const { EventEmitter } = require('events');
 
-const EVERY = 30 * 60 * 1000; // background check
-const ON_FOCUS_AFTER = 10 * 60 * 1000; // check on window focus if the last check is older than this
+const EVERY = 5 * 60 * 1000; // background check
+const ON_FOCUS_AFTER = 2 * 60 * 1000; // check on window focus if the last check is older than this
 
 class Updater extends EventEmitter {
   constructor({ app, autoUpdater = null }) {

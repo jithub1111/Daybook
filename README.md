@@ -43,9 +43,9 @@ npm run dist:linux   # AppImage
 
 ## Updates
 
-Daybook updates itself. It checks GitHub for a newer release when it starts, every 30 minutes,
-after the computer wakes, and when you click into a window if the last check was over 10 minutes ago.
-A new version shows a small red **Update** under the Daybook name. Click it and Daybook asks whether
+Daybook updates itself. It checks GitHub for a newer release when it starts, every 5 minutes,
+after the computer wakes, and when you click into a window if the last check was over 2 minutes ago.
+Under the sync status at the top there's a tiny white **Check for updates** you can click any time. A new version turns it into a small red **Update** (in every window, pop-outs too). Click it and Daybook asks whether
 to download it; the badge shows the download progress, and when it's done Daybook asks whether to
 restart and install (no installer window). If you choose Later and quit, the update installs as
 Daybook closes. You can also use File → Check for Updates.

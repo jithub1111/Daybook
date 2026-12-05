@@ -43,9 +43,6 @@ body {
 header.top { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); }
 .bar { display: flex; align-items: center; gap: 8px; padding-block: 10px; flex-wrap: wrap; }
 .brandbox { position: relative; flex: none; }
-.upd-mini { position: absolute; left: 0; top: calc(100% + 1px); font: 600 9px/1 var(--body); letter-spacing: 0.03em; color: #fff; background: #d93025; border: 0; border-radius: 3px; padding: 2px 5px; cursor: pointer; white-space: nowrap; }
-.upd-mini:hover { background: #b3261e; }
-.upd-mini[data-state="downloading"] { background: color-mix(in srgb, #d93025 70%, #ffffff); font-variant-numeric: tabular-nums; }
 .updbar { height: 8px; border-radius: 999px; background: var(--accent-soft); overflow: hidden; margin: -2px 0 2px; }
 .updbar span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .3s ease; }
 body.sticky .brandbox { display: none; }
@@ -60,6 +57,16 @@ body.sticky .brandbox { display: none; }
 .btn.primary:hover { color: var(--on-accent); filter: brightness(1.08); }
 .chip { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 9px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; max-width: 260px; }
 .chip:hover { border-color: var(--rule); color: var(--ink); }
+/* The account chip with a tiny white "Check for updates" tag right under it. */
+.acctbox { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; flex: none; }
+.acctbox .chip { min-width: 0; max-width: 100%; padding-block: 1px; }
+.upd-check { margin-left: 10px; font: 500 8px/1 var(--body); letter-spacing: 0.02em; white-space: nowrap; color: #5b6470; background: #ffffff; border: 0; border-radius: 3px; padding: 1px 4px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); cursor: pointer; }
+.upd-check:hover { color: #1f2630; }
+/* When a new version is waiting the same tag turns into a red badge: Update, then the download %, then Restart. */
+.upd-check.red { background: #d93025; color: #ffffff; box-shadow: none; font-weight: 600; letter-spacing: 0.03em; }
+.upd-check.red:hover { background: #b3261e; color: #ffffff; }
+.upd-check.red[data-state="downloading"] { background: color-mix(in srgb, #d93025 70%, #ffffff); font-variant-numeric: tabular-nums; }
+body.sticky .acctbox { display: none; }
 .chip span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
 .chip[data-state="synced"] .dot { background: var(--ok); }
@@ -75,7 +82,7 @@ body.sticky { --note: #fff4b8; --note-ink: #2b2614; --note-muted: #75693d; backg
 @media (prefers-color-scheme: dark) { body.sticky { --note: #3a3417; --note-ink: #f5ecc2; --note-muted: #b9ab72; } }
 body.sticky header.top { background: var(--note); border-bottom-color: color-mix(in srgb, var(--note-ink) 12%, transparent); -webkit-app-region: drag; }
 body.sticky header.top button, body.sticky header.top input { -webkit-app-region: no-drag; }
-body.sticky .brand, body.sticky .chip, body.sticky .search, body.sticky #fmt, body.sticky #cols, body.sticky #dock, body.sticky #update { display: none; }
+body.sticky .brand, body.sticky .chip, body.sticky .search, body.sticky #fmt, body.sticky #cols, body.sticky #dock { display: none; }
 body.sticky .bar { padding-block: 6px; justify-content: flex-end; }
 body.sticky .btn { background: transparent; border-color: color-mix(in srgb, var(--note-ink) 20%, transparent); color: var(--note-ink); font-size: 12px; padding: 3px 9px; }
 body.sticky .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--note-ink) 12%, transparent); color: var(--note-ink); border-color: transparent; }
@@ -281,7 +288,7 @@ header.top .wrap { max-width: 1180px; }
 body.popout header.top .wrap { max-width: none; }
 @media (min-width: 960px) {
   body:not(.popout) .bar { flex-wrap: nowrap; }
-  body:not(.popout) .chip { flex: 0 1 auto; min-width: 28px; }
+  body:not(.popout) .acctbox { flex: 0 1 auto; min-width: 28px; }
   body:not(.popout) .brand, body:not(.popout) .btn { flex: none; }
 }
 

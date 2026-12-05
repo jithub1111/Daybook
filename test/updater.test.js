@@ -68,13 +68,13 @@ test('a failed background check keeps an update that is already offered', async 
   assert.strictEqual(u.status().message, '');
 });
 
-test('checking when a window gets focus waits 10 minutes between checks', async () => {
+test('checking when a window gets focus waits 2 minutes between checks', async () => {
   const au = fakeAu({ failCheck: true });
   const u = new Updater({ app, autoUpdater: au });
   u.maybeCheck(); await new Promise((r) => setImmediate(r));
   u.maybeCheck(); await new Promise((r) => setImmediate(r));
   assert.strictEqual(au.calls.length, 1);
-  u.lastCheck -= 11 * 60 * 1000;
+  u.lastCheck -= 3 * 60 * 1000;
   u.maybeCheck(); await new Promise((r) => setImmediate(r));
   assert.strictEqual(au.calls.length, 2);
 });
