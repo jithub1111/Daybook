@@ -44,9 +44,9 @@ class Store extends EventEmitter {
   list() { return core.list(this.data); }
 
   // col: a column id ('notes' by default). Every column is stamped the same way.
-  add(text, now = new Date(), col = 'notes') {
+  add(text, now = new Date(), col = 'notes', atts = []) {
     const id = now.getTime().toString(36) + crypto.randomBytes(4).toString('hex');
-    const line = core.addLine(this.data, id, text, now, col);
+    const line = core.addLine(this.data, id, text, now, col, atts);
     if (line) this.changed('local');
     return line;
   }
@@ -61,7 +61,10 @@ class Store extends EventEmitter {
   move(id, col) { return this.done(core.move(this.data, id, col)); }
   edit(id, text) { const r = core.edit(this.data, id, text); return r === 'same' ? true : this.done(r); }
   remove(id) { return this.done(core.remove(this.data, id)); }
-  restore(id, text) { return this.done(core.restore(this.data, id, text)); }
+  restore(id, text, atts) { return this.done(core.restore(this.data, id, text, atts)); }
+  // Pictures and recordings on a note.
+  addAtts(id, atts) { return this.done(core.addAtts(this.data, id, atts)); }
+  removeAtt(id, attId) { return this.done(core.removeAtt(this.data, id, attId)); }
   done(changed) { if (changed) this.changed('local'); return changed; }
 
   // Bring in another copy (from Google Drive). Returns true when local notes changed.

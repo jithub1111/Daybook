@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { normalize, sameData } = require('./store');
+const core = require('./shared/notes-core');
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -18,6 +19,7 @@ const DRIVE = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/drive.appdata'];
 const FILE_NAME = 'daybook-notes.json';
+const ATT_PREFIX = 'daybook-att-'; // one Drive file per picture or recording
 const SEND_AFTER = 300; // ms after a change before it goes up to Drive
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -31,9 +33,10 @@ class GoogleSync extends EventEmitter {
    * @param {(url:string)=>void} o.openBrowser
    * @param {{isEncryptionAvailable():boolean, encryptString(s:string):Buffer, decryptString(b:Buffer):string}} o.crypt
    */
-  constructor({ store, dir, configPaths, openBrowser, crypt }) {
+  constructor({ store, dir, configPaths, openBrowser, crypt, atts = null }) {
     super();
     this.store = store;
+    this.atts = atts; // ./attachments (pictures and recordings), optional
     this.dir = dir;
     this.configPaths = configPaths;
     this.openBrowser = openBrowser;
@@ -192,6 +195,7 @@ class GoogleSync extends EventEmitter {
     this.fileId = null;
     this.remoteMod = null;
     clearTimeout(this.timer);
+    if (this.atts) this.atts.forgetUploads(); // another account would need its own copies
     try { fs.unlinkSync(this.accountFile()); } catch (_) {}
     this.set('signed-out', 'Signed out. Your notes stay on this computer.');
     if (a) { try { await fetch(REVOKE_URL + '?token=' + encodeURIComponent(a.refreshToken), { method: 'POST' }); } catch (_) {} }
@@ -270,6 +274,46 @@ class GoogleSync extends EventEmitter {
     this.remoteMod = j.modifiedTime || null;
   }
 
+  // ----- pictures and recordings -----
+  // Each one goes up once, as its own file next to the notes file. Other devices fetch one when
+  // they first need to show it.
+  async attFind(id) {
+    const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name = '${ATT_PREFIX}${id}' and trashed = false`, fields: 'files(id)' });
+    const j = await (await this.api(`${DRIVE}/files?${q}`)).json();
+    return (j.files && j.files[0] && j.files[0].id) || null;
+  }
+  async attUpload(a, bytes) {
+    const boundary = 'daybook' + crypto.randomBytes(8).toString('hex');
+    const meta = JSON.stringify({ name: ATT_PREFIX + a.id, parents: ['appDataFolder'], mimeType: a.mime.split(';')[0] });
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${a.mime.split(';')[0]}\r\n\r\n`),
+      Buffer.from(bytes),
+      Buffer.from(`\r\n--${boundary}--`),
+    ]);
+    const r = await this.api(`${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+    return (await r.json()).id;
+  }
+  async pushAtts() {
+    if (!this.atts) return;
+    for (const a of core.attList(this.store.data)) {
+      if (this.atts.isUploaded(a.id) || !this.atts.has(a.id)) continue;
+      try {
+        const found = await this.attFind(a.id);
+        this.atts.markUploaded(a.id, found || await this.attUpload(a, this.atts.read(a.id)));
+      } catch (e) { if (e.status === 401 || e.status === 403) throw e; } // try that one again next time
+    }
+  }
+  // Get a picture or recording from Drive that this computer doesn't have yet.
+  async attFetch(id) {
+    if (!this.account || !this.atts) return false;
+    const fid = await this.attFind(id);
+    if (!fid) return false;
+    const r = await this.api(`${DRIVE}/files/${fid}?alt=media`);
+    this.atts.write(id, Buffer.from(await r.arrayBuffer()));
+    this.atts.markUploaded(id, fid);
+    return true;
+  }
+
   // ----- sync -----
   // A new or changed note goes up to Drive right away (a third of a second later, so a burst of
   // changes goes up together). Daybook looks for changes from your phone and other computers every
@@ -309,6 +353,7 @@ class GoogleSync extends EventEmitter {
         }
         // Only write when this computer has something Drive doesn't, so computers don't keep re-uploading.
         if (!remote || !sameData(normalize(this.store.data), remote)) await this.upload(this.store.data);
+        await this.pushAtts();
         this.lastSync = new Date().toISOString();
         this.set('synced', '');
       } catch (e) {

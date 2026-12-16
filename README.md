@@ -14,11 +14,16 @@ Notes with a date heading for every day and a time stamp on every line.
 - **Undo delete:** after you delete a note (× or clearing its text), click **Undo delete** in the message at the bottom within 8 seconds to bring it back.
 - **Zoom:** use − / + in the top bar (or Ctrl+=, Ctrl+-, Ctrl+0, Ctrl+mouse wheel). Each window remembers its own zoom.
 - **Sticky notes:** hover a note and click ↗, or drag its time out of the window, to pop that one note out as a sticky note. It stays on top of other windows until you unpin it, and edits show everywhere. Sticky notes have no system title bar, so the whole note is its own color; drag one by its top strip. Click the small lock next to its gear to lock the text so it can't be changed by accident; to unlock, click the lock, which widens to **Confirm unlock**, and click it again. A locked sticky stays locked after a restart. Daybook reopens all your windows where you left them, and starts with your computer (File → Start Daybook When Computer Starts), so sticky notes come back after a restart.
+- **Pictures:** paste a picture (Ctrl+V) into the writing box, drag one in, or click the picture button next to **Add**. It waits above the box (with × to drop it) until you press Enter, so you can add words to it. Pasting while you edit a note adds the picture to that note. Pictures shrink to fit neatly in the note; very big photos are resized to 2560 pixels. Click a picture to see it as big as the window: − / + or the mouse wheel zooms (up to 800%), drag to move around a zoomed picture, double-click to zoom in or back out, **Full screen** (or F) fills the whole screen, ← / → go between the pictures in that note, **Save** saves a copy, and Esc closes it. Hover a picture and click × to remove it (with Undo).
+- **Voice notes:** click the voice-note button next to **Add** to start recording, then **Stop and save** (or **Cancel**, or Esc). Anything in the writing box becomes its caption. Recordings can be up to 10 minutes. Click ▶ to play one and drag its bar to jump around.
+- **Talk to type:** click the microphone next to **Add** and talk; your words are typed into the writing box. On Windows this opens Windows voice typing (the same as pressing Win+H; click the microphone again or press Win+H to stop). On a phone, tap it again to stop.
 - **Saving:** notes are saved on your computer in `notes.json` inside the app's data folder (File → Open Notes Folder):
   - Windows: `%APPDATA%\Daybook`
   - macOS: `~/Library/Application Support/Daybook`
   - Linux: `~/.config/Daybook`
-- **Google sync:** sign in with your Google (Gmail) account and notes also sync to a private Daybook folder in your Google Drive (the hidden "app data" folder; Daybook can't see your other files or email). Sign in on another computer to get the same notes. Edits merge line by line, and the newest edit wins. A note goes up as soon as you press Enter, and Daybook looks for changes from your phone and other computers every 3 seconds while a Daybook window is on screen (every 30 seconds when they're all minimized), so a note typed on one shows up on the other within a few seconds.
+
+  Pictures and voice notes are kept in the `attachments` folder next to it.
+- **Google sync:** sign in with your Google (Gmail) account and notes also sync to a private Daybook folder in your Google Drive (the hidden "app data" folder; Daybook can't see your other files or email). Sign in on another computer to get the same notes. Edits merge line by line, and the newest edit wins. A note goes up as soon as you press Enter, and Daybook looks for changes from your phone and other computers every 3 seconds while a Daybook window is on screen (every 30 seconds when they're all minimized), so a note typed on one shows up on the other within a few seconds. Pictures and voice notes go to the same Drive folder (one file each) and another device downloads each one the first time it shows it.
 
 ## One-time Google setup
 
@@ -50,7 +55,7 @@ Open **https://jithub1111.github.io/Daybook/** in Safari (iPhone) or Chrome (And
 - **Android:** tap **Install** in the banner, or the browser menu ⋮ → **Install app** / **Add to Home screen**.
 
 It gets its own icon, opens full screen and works offline. It's the same Daybook (same look, stars, columns, styles; zoom it out in Settings → General → Zoom to fit more on the screen; a folding phone keeps one zoom closed and another open);
-hold a note (or tap its time) to see its buttons, tap a note to edit it, and tap 🔍 at the top to search. In Settings → Sync, sign in with the same Google account as your computers to get
+hold a note (or tap its time) to see its buttons, tap a note to edit it, and tap 🔍 at the top to search. The buttons under the writing box add a picture (take a photo or pick one), talk to type, and record a voice note; tap a picture to see it full size, then pinch or double-tap to zoom (Android also has **Full screen**). In Settings → Sync, sign in with the same Google account as your computers to get
 the same notes everywhere. New versions download by themselves: the small tag under the sync status turns red and says
 **Update**; tap it (or close and reopen Daybook) to switch.
 

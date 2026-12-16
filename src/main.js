@@ -5,13 +5,16 @@ const fs = require('fs');
 const { Store, dayKey } = require('./store');
 const { GoogleSync } = require('./sync');
 const { Updater } = require('./updater');
+const { Attachments, ATT_ID } = require('./attachments');
+const dictateWin = require('./dictate-win');
+const core = require('./shared/notes-core');
 
 if (process.env.DAYBOOK_DATA_DIR) app.setPath('userData', process.env.DAYBOOK_DATA_DIR);
 // One Daybook process; launching it again opens another full window (handy for a second monitor).
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 const DIR = () => app.getPath('userData');
-let store, sync, updater;
+let store, sync, updater, atts;
 let updWin = null; // the window that started an update download
 let quitting = false;
 // Every Daybook window, keyed by webContents id. spec.view is one of:
@@ -216,7 +219,27 @@ function buildMenu() {
 function registerIpc() {
   const sender = (e) => BrowserWindow.fromWebContents(e.sender);
   ipcMain.handle('notes:list', () => store.list());
-  ipcMain.handle('notes:add', (_e, text, col) => store.add(text, new Date(), col));
+  ipcMain.handle('notes:add', (_e, text, col, list) => store.add(text, new Date(), col, list));
+  ipcMain.handle('notes:addAtts', (_e, id, list) => store.addAtts(id, list));
+  ipcMain.handle('notes:removeAtt', (_e, id, attId) => store.removeAtt(id, attId));
+  // Pictures and recordings: saved as files here; a note then lists them.
+  // Talk to type: Windows voice typing (Win+H) in the window you clicked from.
+  ipcMain.handle('dictate:press', (e) => {
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (w && !w.isFocused()) w.focus();
+    return dictateWin.press();
+  });
+  ipcMain.handle('att:save', (_e, bytes, meta) => {
+    const id = core.newAttId();
+    const size = atts.write(id, bytes);
+    return core.cleanAtt({ ...(meta || {}), id, size });
+  });
+  ipcMain.handle('att:get', async (_e, id) => {
+    if (!ATT_ID.test(String(id))) return null;
+    if (!atts.has(id)) { try { await sync.attFetch(id); } catch (_) {} }
+    const b = atts.read(id);
+    return b ? new Uint8Array(b) : null;
+  });
   ipcMain.handle('notes:collapse', (_e, id, on) => store.setCollapsed(id, on));
   ipcMain.handle('notes:star', (_e, id, on) => store.setStarred(id, on));
   ipcMain.handle('notes:move', (_e, id, col) => store.move(id, col));
@@ -224,7 +247,7 @@ function registerIpc() {
   ipcMain.handle('notes:setColumns', (_e, list, initial) => store.setColumns(list, initial));
   ipcMain.handle('notes:edit', (_e, id, text) => store.edit(id, text));
   ipcMain.handle('notes:remove', (_e, id) => store.remove(id));
-  ipcMain.handle('notes:restore', (_e, id, text) => store.restore(id, text));
+  ipcMain.handle('notes:restore', (_e, id, text, list) => store.restore(id, text, list));
   ipcMain.handle('notes:today', () => dayKey(new Date()));
 
   ipcMain.handle('win:popout', (e, spec, at) => {
@@ -294,12 +317,15 @@ function registerIpc() {
 // ---------- start ----------
 app.on('second-instance', () => { const w = openWindow({ view: 'all' }, null, BrowserWindow.getFocusedWindow() || mainWindows()[0]); if (w) w.focus(); });
 app.on('before-quit', () => { writeLayout(); quitting = true; });
+app.on('will-quit', () => dictateWin.close());
 app.on('window-all-closed', () => app.quit());
 
 app.whenReady().then(() => {
   store = new Store(path.join(DIR(), 'notes.json'));
+  atts = new Attachments(path.join(DIR(), 'attachments'));
   sync = new GoogleSync({
     store,
+    atts,
     dir: DIR(),
     configPaths: [path.join(DIR(), 'google-oauth.json'), path.join(__dirname, 'google-oauth.json')],
     openBrowser: (url) => shell.openExternal(url),

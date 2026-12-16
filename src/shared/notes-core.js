@@ -33,6 +33,28 @@
   }
   const dayKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
+  // Pictures and voice recordings: a note can carry a few. The files themselves are kept next to
+  // the notes (and in Drive as daybook-att-<id>); the note only lists them.
+  const ATT_ID = /^[a-z0-9-]{6,48}$/;
+  const MAX_ATTS = 12;
+  const num = (v, max) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 100) / 100 : undefined);
+  function cleanAtt(a) {
+    if (!a || typeof a.id !== 'string' || !ATT_ID.test(a.id)) return null;
+    const kind = a.kind === 'audio' ? 'audio' : a.kind === 'image' ? 'image' : null;
+    if (!kind) return null;
+    const mime = typeof a.mime === 'string' && /^(image|audio)\/[a-z0-9.+-]{1,40}(;[ a-z0-9=.,"-]{0,60})?$/i.test(a.mime) ? a.mime : (kind === 'image' ? 'image/png' : 'audio/webm');
+    const out = { id: a.id, kind, mime };
+    const w = num(a.w, 20000), h = num(a.h, 20000), dur = num(a.dur, 36000), size = num(a.size, 1e9);
+    if (w) out.w = w; if (h) out.h = h; if (dur) out.dur = dur; if (size) out.size = size;
+    return out;
+  }
+  function cleanAtts(list) {
+    const out = [], seen = new Set();
+    for (const a of Array.isArray(list) ? list : []) { const c = cleanAtt(a); if (c && !seen.has(c.id)) { seen.add(c.id); out.push(c); } }
+    return out.slice(0, MAX_ATTS);
+  }
+  const newAttId = () => 'a' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+
   function emptyData() {
     return { version: 1, lines: {}, columns: defaultColumns() };
   }
@@ -54,6 +76,8 @@
         collapsed: !!l.collapsed,
         starred: !!l.starred,
       };
+      const atts = cleanAtts(l.atts);
+      if (atts.length) out.lines[id].atts = atts;
     }
     return out;
   }
@@ -78,7 +102,11 @@
       // without changing the time, so keep the field from whichever copy has it.
       // Older versions only know Notes and Log, and put a line from another column in Notes without
       // changing its time; keep the real column.
-      else out.lines[id] = { ...y, starred: x.starred || y.starred, collapsed: x.collapsed || y.collapsed, col: y.col === 'notes' ? x.col : y.col };
+      else {
+        out.lines[id] = { ...y, starred: x.starred || y.starred, collapsed: x.collapsed || y.collapsed, col: y.col === 'notes' ? x.col : y.col };
+        const atts = y.atts || x.atts; // an older version drops pictures without changing the time
+        if (atts) out.lines[id].atts = atts;
+      }
     }
     return out;
   }
@@ -97,19 +125,44 @@
     return Object.values(data.lines)
       .filter((l) => !l.deleted)
       .sort((a, b) => a.t.localeCompare(b.t))
-      .map(({ id, day, t, text, col, collapsed, starred }) => ({ id, day, t, text, col, collapsed, starred }));
+      .map(({ id, day, t, text, col, collapsed, starred, atts }) => ({ id, day, t, text, col, collapsed, starred, atts: atts || [] }));
   }
 
   // The edits below change `data` in place and return true when something changed.
   const bump = (l) => { l.updated = Math.max(Date.now(), l.updated + 1); };
   const clean = (text) => String(text || '').replace(/\s+$/, '');
 
-  function addLine(data, id, text, now, col) {
+  function addLine(data, id, text, now, col, atts) {
     text = clean(text);
-    if (!text.trim()) return null;
+    atts = cleanAtts(atts);
+    if (!text.trim() && !atts.length) return null;
     const line = { id, day: dayKey(now), t: now.toISOString(), text, updated: Date.now(), deleted: false, col: colOf(col), collapsed: false, starred: false };
+    if (atts.length) line.atts = atts;
     data.lines[id] = line;
-    return { id, day: line.day, t: line.t, text, col: line.col };
+    return { id, day: line.day, t: line.t, text, col: line.col, atts };
+  }
+  // Add pictures or recordings to a note, or take one away.
+  function addAtts(data, id, atts) {
+    const l = data.lines[id];
+    atts = cleanAtts(atts);
+    if (!l || l.deleted || !atts.length) return false;
+    const next = cleanAtts([...(l.atts || []), ...atts]);
+    if (next.length === (l.atts || []).length) return false;
+    l.atts = next; bump(l); return true;
+  }
+  function removeAtt(data, id, attId) {
+    const l = data.lines[id];
+    if (!l || l.deleted || !(l.atts || []).some((a) => a.id === attId)) return false;
+    l.atts = l.atts.filter((a) => a.id !== attId);
+    if (!l.atts.length) delete l.atts;
+    if (!l.text.trim() && !l.atts) { l.deleted = true; l.text = ''; }
+    bump(l); return true;
+  }
+  // Every picture or recording a note that isn't deleted points to.
+  function attList(data) {
+    const out = [];
+    for (const l of Object.values(data.lines)) if (!l.deleted) for (const a of l.atts || []) out.push(a);
+    return out;
   }
   function setCollapsed(data, id, on) {
     const l = data.lines[id];
@@ -144,24 +197,28 @@
   function remove(data, id) {
     const l = data.lines[id];
     if (!l || l.deleted) return false;
-    l.deleted = true; l.text = ''; bump(l); return true;
+    l.deleted = true; l.text = ''; delete l.atts; bump(l); return true;
   }
   // Undo a delete: bring the line back with the text it had. It keeps its time stamp and column.
-  function restore(data, id, text) {
+  function restore(data, id, text, atts) {
     const l = data.lines[id];
     text = clean(text);
-    if (!l || !l.deleted || !text.trim()) return false;
-    l.deleted = false; l.text = text; bump(l); return true;
+    atts = cleanAtts(atts);
+    if (!l || !l.deleted || (!text.trim() && !atts.length)) return false;
+    l.deleted = false; l.text = text;
+    if (atts.length) l.atts = atts; else delete l.atts;
+    bump(l); return true;
   }
   // Returns true (changed), 'same' (nothing to do) or false (no such line). Blank text deletes.
   function edit(data, id, text) {
     const l = data.lines[id];
     if (!l || l.deleted) return false;
     text = clean(text);
-    if (!text.trim()) return remove(data, id);
+    if (!text.trim() && !(l.atts && l.atts.length)) return remove(data, id); // a note with a picture can have no words
+    if (!text.trim()) text = '';
     if (text === l.text) return 'same';
     l.text = text; bump(l); return true;
   }
 
-  return { COLS, MAX_COLS, colOf, dayKey, emptyData, normalize, merge, sameData, list, columns, setColumns, newColumnId, addLine, setCollapsed, setStarred, move, remove, restore, edit };
+  return { cleanAtt, cleanAtts, newAttId, addAtts, removeAtt, attList, MAX_ATTS, COLS, MAX_COLS, colOf, dayKey, emptyData, normalize, merge, sameData, list, columns, setColumns, newColumnId, addLine, setCollapsed, setStarred, move, remove, restore, edit };
 });

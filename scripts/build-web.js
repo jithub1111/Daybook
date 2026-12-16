@@ -29,6 +29,7 @@ const copy = (from, to) => { fs.mkdirSync(path.dirname(path.join(out, to)), { re
 
 const R = path.join(root, 'src', 'renderer');
 copy(path.join(R, 'app.js'), 'app.js');
+copy(path.join(R, 'media.js'), 'media.js');
 copy(path.join(R, 'styles.css'), 'styles.css');
 for (const f of fs.readdirSync(path.join(R, 'fonts'))) copy(path.join(R, 'fonts', f), 'fonts/' + f);
 copy(path.join(root, 'src', 'shared', 'notes-core.js'), 'notes-core.js');
@@ -41,7 +42,7 @@ fs.writeFileSync(path.join(out, '.nojekyll'), '');
 
 // index.html: the desktop page with phone additions.
 let html = fs.readFileSync(path.join(R, 'index.html'), 'utf8');
-const csp = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.googleapis.com https://openidconnect.googleapis.com https://oauth2.googleapis.com";
+const csp = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://www.googleapis.com https://openidconnect.googleapis.com https://oauth2.googleapis.com";
 html = html.replace(/<meta http-equiv="Content-Security-Policy" content="[^"]*">/, `<meta http-equiv="Content-Security-Policy" content="${csp}">`);
 html = html.replace(/<meta name="viewport" content="[^"]*">/, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">\n<script src="viewport.js"></script>');
 const head = [

@@ -135,3 +135,33 @@ test('columns: add, rename, remove; synced as one list; old versions do not lose
   fresh.mergeIn(other.data);
   assert.deepEqual(fresh.columns().map((c) => c.name), ['Notes', 'Log', 'Ideas'], 'a list set on purpose beats carried-over names');
 });
+
+test('pictures and voice notes on a line: add, remove, keep through edits and merges', () => {
+  const core = require('../src/shared/notes-core');
+  const s = new Store(tmp());
+  const pic = { id: core.newAttId(), kind: 'image', mime: 'image/png', w: 900, h: 520, size: 1234 };
+  const voice = { id: core.newAttId(), kind: 'audio', mime: 'audio/webm;codecs=opus', dur: 2.3, size: 5000 };
+  // a voice note with no words is a line of its own
+  const v = s.add('', undefined, undefined, [voice]);
+  assert.ok(v, 'line with only a recording is kept');
+  assert.equal(s.list()[0].atts[0].dur, 2.3);
+  // junk in an attachment is dropped
+  const l = s.add('SPY chart', undefined, undefined, [pic, { id: '../../etc', kind: 'image' }, { id: 'abcdef1', kind: 'video' }]);
+  assert.deepEqual(s.list().find((x) => x.id === l.id).atts.map((a) => a.id), [pic.id]);
+  // clearing the words keeps a line that still has a picture
+  s.edit(l.id, '  ');
+  assert.ok(s.list().some((x) => x.id === l.id), 'picture keeps the line');
+  // another device adds a second picture; both sides end up with it
+  const other = new Store(tmp()); other.mergeIn(s.data);
+  const pic2 = { ...pic, id: core.newAttId() };
+  other.addAtts(l.id, [pic2]);
+  s.mergeIn(other.data);
+  assert.deepEqual(s.list().find((x) => x.id === l.id).atts.map((a) => a.id), [pic.id, pic2.id]);
+  // removing the last picture of a line with no words removes the line
+  s.removeAtt(l.id, pic.id); s.removeAtt(l.id, pic2.id);
+  assert.ok(!s.list().some((x) => x.id === l.id));
+  // undo brings it back with its picture
+  s.restore(l.id, '', [pic2]);
+  assert.deepEqual(s.list().find((x) => x.id === l.id).atts.map((a) => a.id), [pic2.id]);
+  assert.equal(new Store(s.file).list().length, 2, 'saved to disk');
+});

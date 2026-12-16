@@ -11,7 +11,9 @@ contextBridge.exposeInMainWorld('daybook', {
   platform: process.platform,
   notes: {
     list: () => ipcRenderer.invoke('notes:list'),
-    add: (text, col) => ipcRenderer.invoke('notes:add', text, col),
+    add: (text, col, atts) => ipcRenderer.invoke('notes:add', text, col, atts || []),
+    addAtts: (id, atts) => ipcRenderer.invoke('notes:addAtts', id, atts),
+    removeAtt: (id, attId) => ipcRenderer.invoke('notes:removeAtt', id, attId),
     move: (id, col) => ipcRenderer.invoke('notes:move', id, col),
     columns: () => ipcRenderer.invoke('notes:columns'),
     setColumns: (list, initial) => ipcRenderer.invoke('notes:setColumns', list, !!initial),
@@ -19,10 +21,19 @@ contextBridge.exposeInMainWorld('daybook', {
     star: (id, on) => ipcRenderer.invoke('notes:star', id, on),
     edit: (id, text) => ipcRenderer.invoke('notes:edit', id, text),
     remove: (id) => ipcRenderer.invoke('notes:remove', id),
-    restore: (id, text) => ipcRenderer.invoke('notes:restore', id, text),
+    restore: (id, text, atts) => ipcRenderer.invoke('notes:restore', id, text, atts || []),
     today: () => ipcRenderer.invoke('notes:today'),
     onChange: on('notes:changed'),
     onDayChange: on('day:changed'),
+  },
+  // Pictures and recordings: save one (bytes + { kind, mime, w, h, dur }) and get one back.
+  att: {
+    save: (bytes, meta) => ipcRenderer.invoke('att:save', bytes, meta),
+    get: (id) => ipcRenderer.invoke('att:get', id),
+  },
+  dictate: {
+    available: process.platform === 'win32', // Windows voice typing (Win+H)
+    press: () => ipcRenderer.invoke('dictate:press'),
   },
   windows: {
     popout: (spec, at) => ipcRenderer.invoke('win:popout', spec, at),

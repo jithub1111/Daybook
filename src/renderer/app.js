@@ -89,10 +89,12 @@
   }
   // Delete a note, with an Undo delete button in case it was an accident.
   async function deleteNote(l) {
-    const text = l.text;
+    const text = l.text, atts = l.atts || [];
     await api.notes.remove(l.id);
-    toast('Note deleted', { label: 'Undo delete', run: async () => { if (await api.notes.restore(l.id, text)) toast('Note restored'); } });
+    toast('Note deleted', { label: 'Undo delete', run: async () => { if (await api.notes.restore(l.id, text, atts)) toast('Note restored'); } });
   }
+  // Pictures and voice notes (media.js).
+  const media = window.DaybookMedia({ api, el, toast, WEB, TOUCH });
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
   // ---------- window title ----------
@@ -158,7 +160,7 @@
       if (TOUCH) tx.contentEditable = 'false';
       const v = tx.innerText.replace(/\n+$/, '');
       if (v === l.text) { highlight(tx, l.text); return; }
-      if (!v.trim()) { await deleteNote(l); return; }
+      if (!v.trim() && !(l.atts && l.atts.length)) { await deleteNote(l); return; } // a picture note can have no words
       await api.notes.edit(l.id, v); toast('Note updated');
     });
     return tx;
@@ -257,6 +259,8 @@
     const body = el('div', 'text-wrap');
     if (tagTrades && colIdx(l.col) > 0) body.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
     body.append(tx);
+    media.wireNotePaste(l, tx);
+    if (l.atts && l.atts.length) { li.classList.add('has-atts'); body.append(media.renderAtts(l)); }
     // Collapsed lines show two lines and a small arrow at the end that opens the rest.
     const more = el('button', 'more', '▾'); more.type = 'button';
     more.title = 'Show the whole line';
@@ -368,7 +372,11 @@
         if (l.starred) meta.append(el('span', 'star-inline', '★'));
         meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
         if (colIdx(l.col) > 0) meta.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
-        card.append(stickyLocked ? lockedText(l) : editableText(l, 'text sticky-text'), meta);
+        const tx = stickyLocked ? lockedText(l) : editableText(l, 'text sticky-text');
+        card.append(tx);
+        if (!stickyLocked) media.wireNotePaste(l, tx);
+        if (l.atts && l.atts.length) { card.classList.add('has-atts'); card.append(media.renderAtts(l, { readOnly: stickyLocked })); }
+        card.append(meta);
         daysEl.append(card);
       }
       setTitle();
@@ -434,10 +442,12 @@
   function copyDay(k) {
     const dl = lines.filter((l) => l.day === k);
     const st = (l) => (l.starred ? '★ ' : '');
-    const fmtLines = (ls) => ls.map((l) => st(l) + fmtTime(l.t) + '  ' + l.text).join('\n');
+    // Pictures and voice notes show as [picture] and [voice note 0:12] in the copied text.
+    const attTxt = (l) => (l.atts || []).map((a) => (a.kind === 'image' ? ' [picture]' : ' [voice note ' + Math.floor((a.dur || 0) / 60) + ':' + String(Math.round(a.dur || 0) % 60).padStart(2, '0') + ']')).join('');
+    const fmtLines = (ls) => ls.map((l) => st(l) + fmtTime(l.t) + '  ' + (l.text + attTxt(l)).trim()).join('\n');
     const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + (sideBySide()
       ? cols.map((c) => { const ls = dl.filter((l) => colAt(l.col) === c.id); return ls.length ? '\n' + c.name + '\n' + fmtLines(ls) : ''; }).join('')
-      : dl.map((l) => st(l) + fmtTime(l.t) + '  ' + (colIdx(l.col) > 0 ? '[' + nm(l.col) + '] ' : '') + l.text).join('\n'));
+      : dl.map((l) => st(l) + fmtTime(l.t) + '  ' + (colIdx(l.col) > 0 ? '[' + nm(l.col) + '] ' : '') + (l.text + attTxt(l)).trim()).join('\n'));
     navigator.clipboard.writeText(text).then(() => toast('Copied ' + fmtShort(k)), () => toast('Could not copy'));
   }
 
@@ -955,16 +965,19 @@
   for (const form of document.querySelectorAll('form.compose')) wireCompose(form);
   function wireCompose(form) {
     const ta = form.querySelector('textarea'), add = form.querySelector('.add');
-    const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; add.disabled = !ta.value.trim(); };
+    // Pictures (paste, drop or the picture button), talk to type, and voice notes.
+    const send = async (v, atts) => { const line = await api.notes.add(v, form.dataset.col, atts); if (line) freshId = line.id; };
+    const m = media.wireCompose(form, send);
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; add.disabled = !ta.value.trim() && !m.pending().length; };
     ta.addEventListener('input', grow);
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const v = ta.value.replace(/\s+$/, '');
-      if (!v.trim()) return;
-      ta.value = ''; grow(); ta.focus();
-      const line = await api.notes.add(v, form.dataset.col);
-      if (line) freshId = line.id;
+      const atts = m.pending();
+      if (!v.trim() && !atts.length) return;
+      ta.value = ''; m.clear(); grow(); ta.focus();
+      await send(v, atts);
     });
   }
 

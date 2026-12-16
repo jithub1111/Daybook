@@ -51,7 +51,8 @@ body.web .wrap { padding-left: max(16px, env(safe-area-inset-left)); padding-rig
   body.web .day-date { font-size: 24px; }
   body.web .day-tools { margin-left: 0; width: 100%; justify-content: flex-start; }
   body.web .line, body.web .compose { grid-template-columns: 52px minmax(0, 1fr); gap: 8px; }
-  body.web .compose { grid-template-columns: 52px minmax(0, 1fr) auto; padding: 8px 8px 8px 12px; }
+  body.web .compose { grid-template-columns: 46px minmax(0, 1fr) auto auto; gap: 4px 6px; padding: 8px 8px 8px 12px; }
+  body.web .ct { width: 34px; height: 34px; }
   body.web .line { padding: 6px 12px; }
   body.web .star-mark { left: 1px; }
   body.web .clock { font-size: 12px; }
@@ -73,3 +74,12 @@ body.web .wrap { padding-left: max(16px, env(safe-area-inset-left)); padding-rig
 .installbar .share-ico { display: inline-block; font-weight: 600; color: var(--accent); }
 .installbar .x { font: inherit; font-size: 20px; line-height: 1; background: none; border: 0; color: var(--muted); padding: 4px 8px; cursor: pointer; }
 body.standalone .installbar { display: none; }
+
+/* Narrow phones: the picture, talk-to-type and voice-note buttons go on a row under the writing
+   box, with Add, so the box gets the whole width for typing. */
+@media (max-width: 480px) {
+  body.web .compose { grid-template-columns: 46px minmax(0, 1fr) auto; row-gap: 2px; }
+  body.web .compose textarea { grid-column: 2 / -1; }
+  body.web .compose .ctools { grid-column: 2; justify-self: start; margin-left: -7px; align-self: center; }
+  body.web .compose .add { grid-column: 3; }
+}

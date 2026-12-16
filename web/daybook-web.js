@@ -38,20 +38,24 @@
     db: null,
     open() {
       if (!this.db) this.db = new Promise((res, rej) => {
-        const r = indexedDB.open('daybook', 1);
-        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        const r = indexedDB.open('daybook', 2);
+        r.onupgradeneeded = () => {
+          const names = r.result.objectStoreNames;
+          if (!names.contains('kv')) r.result.createObjectStore('kv');
+          if (!names.contains('att')) r.result.createObjectStore('att'); // pictures and recordings, by id
+        };
         r.onsuccess = () => res(r.result);
         r.onerror = () => rej(r.error);
       });
       return this.db;
     },
-    async get(k) {
+    async get(k, store = 'kv') {
       const db = await this.open();
-      return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+      return new Promise((res, rej) => { const q = db.transaction(store).objectStore(store).get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
     },
-    async put(k, v) {
+    async put(k, v, store = 'kv') {
       const db = await this.open();
-      return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+      return new Promise((res, rej) => { const t = db.transaction(store, 'readwrite'); t.objectStore(store).put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
     },
   };
   const notesEv = emitter(), dayEv = emitter();
@@ -80,10 +84,10 @@
 
   const notes = {
     list: async () => { await ready; return Core.list(data); },
-    add: async (text, col) => {
+    add: async (text, col, atts) => {
       await ready;
       const now = new Date();
-      const line = Core.addLine(data, now.getTime().toString(36) + rand(4), text, now, col);
+      const line = Core.addLine(data, now.getTime().toString(36) + rand(4), text, now, col, atts || []);
       if (line) changed('local');
       return line;
     },
@@ -94,7 +98,9 @@
     star: async (id, on) => { await ready; return done(Core.setStarred(data, id, on)); },
     edit: async (id, text) => { await ready; return done(Core.edit(data, id, text)); },
     remove: async (id) => { await ready; return done(Core.remove(data, id)); },
-    restore: async (id, text) => { await ready; return done(Core.restore(data, id, text)); },
+    restore: async (id, text, atts) => { await ready; return done(Core.restore(data, id, text, atts || [])); },
+    addAtts: async (id, atts) => { await ready; return done(Core.addAtts(data, id, atts)); },
+    removeAtt: async (id, attId) => { await ready; return done(Core.removeAtt(data, id, attId)); },
     today: async () => Core.dayKey(new Date()),
     onChange: notesEv.on,
     onDayChange: dayEv.on,
@@ -114,6 +120,7 @@
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
   const SCOPES = 'openid email ' + DRIVE_SCOPE;
   const FILE_NAME = 'daybook-notes.json';
+  const ATT_PREFIX = 'daybook-att-'; // one Drive file per picture or recording (same as the desktop)
   const ACC_KEY = 'daybook.google';
 
   const sync = {
@@ -196,7 +203,42 @@
       this.set('signing-in', 'Opening Google…');
       return this.go(this.acc ? '' : 'select_account');
     },
+    // ----- pictures and recordings: each goes up once as its own file; fetched when first shown -----
+    async attFind(id) {
+      const q = new URLSearchParams({ spaces: 'appDataFolder', q: `name = '${ATT_PREFIX}${id}' and trashed = false`, fields: 'files(id)' });
+      const j = await (await this.api(`${DRIVE}/files?${q}`)).json();
+      return (j.files && j.files[0] && j.files[0].id) || null;
+    },
+    async attUpload(a, blob) {
+      const boundary = 'daybook' + rand(8), type = a.mime.split(';')[0];
+      const meta = JSON.stringify({ name: ATT_PREFIX + a.id, parents: ['appDataFolder'], mimeType: type });
+      const body = new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${type}\r\n\r\n`, blob, `\r\n--${boundary}--`]);
+      const r = await this.api(`${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+      return (await r.json()).id;
+    },
+    async pushAtts() {
+      const up = (await idb.get('attUploaded').catch(() => null)) || {};
+      let changed = false;
+      for (const a of Core.attList(data)) {
+        if (up[a.id]) continue;
+        const rec = await idb.get(a.id, 'att').catch(() => null);
+        if (!rec || !rec.blob) continue;
+        try { up[a.id] = (await this.attFind(a.id)) || (await this.attUpload(a, rec.blob)); changed = true; }
+        catch (e) { if (e.needsAuth || e.status === 401 || e.status === 403) throw e; }
+      }
+      if (changed) await idb.put('attUploaded', up).catch(() => {});
+    },
+    async attFetch(id) {
+      if (!this.acc || !this.tokenValid()) return null;
+      const fid = await this.attFind(id);
+      if (!fid) return null;
+      const blob = await (await this.api(`${DRIVE}/files/${fid}?alt=media`)).blob();
+      await idb.put(id, { blob, mime: blob.type }, 'att').catch(() => {});
+      const up = (await idb.get('attUploaded').catch(() => null)) || {}; up[id] = fid; await idb.put('attUploaded', up).catch(() => {});
+      return blob;
+    },
     async signOut() {
+      idb.put('attUploaded', {}).catch(() => {});
       const a = this.acc;
       this.acc = null; this.saveAcc(); this.fileId = null; this.remoteMod = null; clearTimeout(this.timer);
       this.set('signed-out', 'Signed out. Your notes stay on this phone.');
@@ -277,6 +319,7 @@
             } catch (e) { if (e.status === 404) { this.fileId = null; remote = null; } else throw e; }
           }
           if (!remote || !Core.sameData(Core.normalize(data), remote)) await this.upload(data);
+          await this.pushAtts();
           this.lastSync = new Date().toISOString(); LS.set('daybook.lastSync', this.lastSync);
           this.set('synced', '');
         } catch (e) {
@@ -393,9 +436,24 @@
   setTimeout(showInstall, 1500);
 
   const noop = () => () => {};
+  // Pictures and recordings on this phone.
+  const att = {
+    async save(bytes, meta) {
+      const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: (meta && meta.mime) || '' });
+      const id = Core.newAttId();
+      await idb.put(id, { blob, mime: blob.type || (meta && meta.mime) }, 'att');
+      return Core.cleanAtt({ ...(meta || {}), id, size: blob.size });
+    },
+    async get(id) {
+      const rec = await idb.get(id, 'att').catch(() => null);
+      if (rec && rec.blob) return rec.blob;
+      try { return await sync.attFetch(id); } catch (_) { return null; }
+    },
+  };
   window.daybook = {
     platform: 'web',
     notes,
+    att,
     windows: {
       popout: async () => null, newMain: async () => null, close: async () => null, dock: async () => null,
       pin: async () => false, isPinned: async () => false, bounds: async () => null,
