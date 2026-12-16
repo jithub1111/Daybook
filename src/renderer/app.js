@@ -163,6 +163,14 @@
     });
     return tx;
   }
+  // A locked sticky note: the text shows but can't be changed. Clicking it points at the lock.
+  function lockedText(l) {
+    const tx = el('div', 'text sticky-text locked');
+    highlight(tx, l.text);
+    tx.title = 'Locked so it can’t be changed by accident. Click the lock at the top to unlock.';
+    tx.addEventListener('click', () => { const b = $('lockBtn'); b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); });
+    return tx;
+  }
   const stickOut = (l, at) => api.windows.popout({ view: 'note', note: l.id }, at);
 
   function dayBlock(k, dayLines) {
@@ -360,7 +368,7 @@
         if (l.starred) meta.append(el('span', 'star-inline', '★'));
         meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
         if (colIdx(l.col) > 0) meta.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
-        card.append(editableText(l, 'text sticky-text'), meta);
+        card.append(stickyLocked ? lockedText(l) : editableText(l, 'text sticky-text'), meta);
         daysEl.append(card);
       }
       setTitle();
@@ -870,6 +878,37 @@
   api.windows.zoom(null).then(paintZoom);
   if (WEB) $('zoomHint').textContent = 'Zoom out to fit more on the screen. A folding phone keeps one zoom for the outside screen and another for when it’s open.';
   if (VIEW === 'note') applySticky();
+
+  // Lock a sticky note so its text can't be changed by accident. Locking is one click; unlocking
+  // takes two: the lock widens to "Confirm unlock" and a second click unlocks.
+  let stickyLocked = VIEW === 'note' && params.get('locked') === '1';
+  let lockConfirm = false, lockT = null;
+  function paintLock() {
+    const b = $('lockBtn');
+    b.classList.toggle('locked', stickyLocked);
+    b.classList.toggle('confirm', lockConfirm);
+    b.setAttribute('aria-pressed', String(stickyLocked));
+    const t = !stickyLocked ? 'Lock this note so its text can’t be changed by accident' : lockConfirm ? 'Click again to unlock this note' : 'Locked. Click to unlock.';
+    b.title = t; b.setAttribute('aria-label', t);
+    document.body.classList.toggle('note-locked', stickyLocked);
+  }
+  function cancelConfirm() { if (!lockConfirm) return; clearTimeout(lockT); lockConfirm = false; paintLock(); }
+  $('lockBtn').addEventListener('click', () => {
+    if (!stickyLocked) {
+      const a = document.activeElement;
+      if (a && a.classList && a.classList.contains('text')) a.blur(); // keeps what was typed
+      stickyLocked = true; api.windows.lock(true); paintLock(); render(); toast('Note locked');
+    } else if (!lockConfirm) {
+      lockConfirm = true; paintLock();
+      clearTimeout(lockT); lockT = setTimeout(cancelConfirm, 4000);
+    } else {
+      clearTimeout(lockT); lockConfirm = false; stickyLocked = false;
+      api.windows.lock(false); paintLock(); render(); toast('Note unlocked');
+    }
+  });
+  document.addEventListener('pointerdown', (e) => { if (lockConfirm && !e.target.closest('#lockBtn')) cancelConfirm(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancelConfirm(); });
+  if (VIEW === 'note') paintLock();
 
   $('colorsBtn').addEventListener('click', () => {
     if (VIEW === 'note') { const bar = $('stickyColors'); bar.hidden = !bar.hidden; $('colorsBtn').setAttribute('aria-pressed', String(!bar.hidden)); return; }

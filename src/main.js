@@ -119,7 +119,8 @@ function cleanSpec(spec) {
   const zoom = Number.isFinite(z) && z >= 0.5 && z <= 2.5 && Math.abs(z - 1) > 0.001 ? { zoom: Math.round(z * 100) / 100 } : {};
   const op = Number(spec.opacity);
   const opacity = Number.isFinite(op) && op >= 0.2 && op < 1 ? { opacity: Math.round(op * 100) / 100 } : {};
-  return { ...zoom, ...opacity, view, ...(view === 'day' ? { day: spec.day } : {}), ...(view === 'note' ? { note: String(spec.note) } : {}), ...style };
+  const locked = view === 'note' && spec.locked === true ? { locked: true } : {}; // sticky text can't be changed until unlocked
+  return { ...zoom, ...opacity, ...locked, view, ...(view === 'day' ? { day: spec.day } : {}), ...(view === 'note' ? { note: String(spec.note) } : {}), ...style };
 }
 const mainWindows = () => [...wins.values()].filter((w) => w.spec.view === 'all' && !w.win.isDestroyed()).map((w) => w.win);
 
@@ -142,12 +143,12 @@ function openWindow(spec, at, from) {
   lockDown(win);
   const id = win.webContents.id;
   wins.set(id, { win, spec: clean });
-  const { style, opacity, zoom, ...q } = clean;
+  const { style, opacity, zoom, locked, ...q } = clean;
   if (zoom) win.webContents.once('did-finish-load', () => { win.webContents.setZoomFactor(zoom); win.webContents.send('zoom:changed', zoom); });
   win.webContents.on('zoom-changed', (_e, dir) => setZoom(win.webContents, dir === 'in' ? 1 : -1));
   if (onTop) win.setAlwaysOnTop(true, 'floating');
   if (clean.opacity) win.setOpacity(clean.opacity);
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...q, ...(style ? { bg: style.bg, fg: style.fg, ...(style.font ? { font: style.font } : {}) } : {}), popout: clean.view === 'all' ? '0' : '1' } });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { ...q, ...(style ? { bg: style.bg, fg: style.fg, ...(style.font ? { font: style.font } : {}) } : {}), ...(locked ? { locked: '1' } : {}), popout: clean.view === 'all' ? '0' : '1' } });
   win.on('resize', saveLayout);
   win.on('move', saveLayout);
   if (clean.view === 'all') win.on('close', () => { if (mainWindows().length === 1) writeLayout(); });
@@ -255,6 +256,13 @@ function registerIpc() {
     const c = cleanSpec({ ...w.spec, style });
     if (c) { w.spec = c; saveLayout(); }
     return true;
+  });
+  // Lock a sticky note's text (remembered with the window).
+  ipcMain.handle('win:lock', (e, on) => {
+    const w = wins.get(e.sender.id); if (!w) return false;
+    const c = cleanSpec({ ...w.spec, locked: !!on });
+    if (c) { w.spec = c; saveLayout(); }
+    return !!(c && c.locked);
   });
   // Pinning or unpinning never sends the window behind others: it stays in front and keeps focus.
   ipcMain.handle('win:pin', (e, on) => {

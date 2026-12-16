@@ -407,7 +407,7 @@
       },
       // Folding or unfolding switches to that screen's zoom.
       onZoom: (cb) => { const f = (e) => cb(e.detail); addEventListener('daybook-zoom', f); return () => removeEventListener('daybook-zoom', f); },
-      opacity: async () => 1, setStyle: async () => null,
+      opacity: async () => 1, setStyle: async () => null, lock: async () => false,
     },
     sync: {
       status: async () => { await returning.catch(() => {}); return sync.status(); },

@@ -380,3 +380,17 @@ body.two .wrap { max-width: max(1180px, calc(var(--ncols, 2) * 420px)); }
 .searchbtn, .cols-ico { display: none; }
 .searchbtn { place-items: center; padding: 6px 8px; }
 .searchbtn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+
+/* Sticky note lock: a tiny button by the gear; unlocking asks once more. */
+.lockbtn { display: inline-flex; align-items: center; gap: 0; padding: 3px 6px !important; overflow: hidden; white-space: nowrap; transition: background-color .15s, color .15s, gap .15s; }
+.lockbtn svg { display: block; flex: none; }
+.lockbtn .lk-closed, .lockbtn.locked .lk-open { display: none; }
+.lockbtn.locked .lk-closed { display: block; }
+.lockbtn:not(.locked) { opacity: .55; }
+.lockbtn:not(.locked):hover { opacity: 1; }
+.lockbtn .lock-txt { max-width: 0; opacity: 0; font-size: 11px; font-weight: 600; transition: max-width .18s ease, opacity .18s ease; }
+.lockbtn.confirm { gap: 5px; background: #d93025 !important; border-color: #d93025 !important; color: #fff !important; }
+.lockbtn.confirm .lock-txt { max-width: 8em; opacity: 1; }
+.lockbtn.nudge { animation: lock-nudge .45s ease; }
+@keyframes lock-nudge { 0%, 100% { transform: none; } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+.sticky-text.locked { cursor: default; -webkit-user-select: text; user-select: text; }
