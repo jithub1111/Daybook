@@ -49,6 +49,15 @@ contextBridge.exposeInMainWorld('daybook', {
     isPinned: () => ipcRenderer.invoke('win:isPinned'),
     bounds: () => ipcRenderer.invoke('win:bounds'),
   },
+  stickies: { // pinned sticky notes as a group: 'separate' | 'connected' | 'combined'
+    info: () => ipcRenderer.invoke('sticky:info'),
+    menu: () => ipcRenderer.invoke('sticky:menu'),
+    arrange: (mode) => ipcRenderer.invoke('sticky:arrange', mode),
+    takeOut: (note) => ipcRenderer.invoke('sticky:takeOut', note),
+    fit: (height) => ipcRenderer.invoke('sticky:fit', height),
+    onChange: on('stickies:changed'),
+    onNotes: on('sticky:notes'),
+  },
   sync: {
     status: () => ipcRenderer.invoke('sync:status'),
     signIn: () => ipcRenderer.invoke('sync:signin'),

@@ -7,6 +7,8 @@
   const params = new URLSearchParams(location.search);
   const VIEW = params.get('view') || 'all'; // all | today | day | note
   const VIEW_NOTE = params.get('note');
+  let stickyIds = [VIEW_NOTE]; // the notes on this sticky; more than one when stickies are combined
+  try { stickyIds = JSON.parse(params.get('notes')) || stickyIds; } catch (_) {}
   const VIEW_DAY = params.get('day');
   const POPOUT = params.get('popout') === '1';
   const PREF_KEY = 'daybook.fmt';
@@ -102,7 +104,7 @@
     if (VIEW === 'today') document.title = 'Today · ' + fmtShort(today) + ' — Daybook';
     else if (VIEW === 'day') document.title = fmtDate(VIEW_DAY) + ' — Daybook';
     else if (starredOnly) document.title = 'Starred notes — Daybook';
-    else if (VIEW === 'note') { const l = lines.find((x) => x.id === VIEW_NOTE); document.title = (l ? l.text.split('\n')[0].slice(0, 40) : 'Note') + ' — Daybook'; }
+    else if (VIEW === 'note') { const l = lines.find((x) => x.id === stickyIds[0]); document.title = (l ? l.text.split('\n')[0].slice(0, 40) : 'Note') + (stickyIds.length > 1 ? ' +' + (stickyIds.length - 1) : '') + ' — Daybook'; }
     else document.title = 'Daybook';
     if (POPOUT) $('brand').innerHTML = VIEW === 'today' ? 'Today <em>pad</em>' : VIEW === 'starred' ? 'Starred <em>notes</em>' : 'Day<em>book</em>';
   }
@@ -345,6 +347,28 @@
     return e;
   }
 
+  // One note on a sticky; `part` when it shares the sticky with others.
+  function stickyCard(l, part) {
+    const card = el('article', 'sticky-card' + (part ? ' part' : ''));
+    const meta = el('div', 'sticky-meta');
+    const tm = el('time', 'stamp', fmtTime(l.t)); tm.dateTime = l.t;
+    if (l.starred) meta.append(el('span', 'star-inline', '★'));
+    meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
+    if (colIdx(l.col) > 0) meta.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
+    const tx = stickyLocked ? lockedText(l) : editableText(l, 'text sticky-text');
+    card.append(tx);
+    if (!stickyLocked) media.wireNotePaste(l, tx);
+    if (l.atts && l.atts.length) { card.classList.add('has-atts'); card.append(media.renderAtts(l, { readOnly: stickyLocked })); }
+    card.append(meta);
+    if (part) {
+      const out = el('button', 'takeout', '↗'); out.type = 'button';
+      out.title = 'Take this note out into its own sticky'; out.setAttribute('aria-label', out.title);
+      out.addEventListener('click', () => api.stickies.takeOut(l.id));
+      card.append(out);
+    }
+    return card;
+  }
+
   function render() {
     // Don't redraw under someone who is editing a note.
     const active = document.activeElement;
@@ -360,25 +384,14 @@
     const match = (l) => !query || l.text.toLowerCase().includes(query.toLowerCase());
 
     if (VIEW === 'note') {
-      const l = lines.find((x) => x.id === VIEW_NOTE);
-      if (!l) {
+      const found = stickyIds.map((id) => lines.find((x) => x.id === id)).filter(Boolean);
+      document.body.classList.toggle('combined', stickyIds.length > 1);
+      if (!found.length) {
         const e = emptyState('Note deleted', 'This note isn’t in Daybook any more.');
         const c = el('button', 'btn', 'Close'); c.type = 'button'; c.addEventListener('click', () => api.windows.close());
         e.append(c); daysEl.append(e);
-      } else {
-        const card = el('article', 'sticky-card');
-        const meta = el('div', 'sticky-meta');
-        const tm = el('time', 'stamp', fmtTime(l.t)); tm.dateTime = l.t;
-        if (l.starred) meta.append(el('span', 'star-inline', '★'));
-        meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
-        if (colIdx(l.col) > 0) meta.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
-        const tx = stickyLocked ? lockedText(l) : editableText(l, 'text sticky-text');
-        card.append(tx);
-        if (!stickyLocked) media.wireNotePaste(l, tx);
-        if (l.atts && l.atts.length) { card.classList.add('has-atts'); card.append(media.renderAtts(l, { readOnly: stickyLocked })); }
-        card.append(meta);
-        daysEl.append(card);
       }
+      for (const l of found) daysEl.append(stickyCard(l, stickyIds.length > 1));
       setTitle();
     } else if (VIEW === 'today' || VIEW === 'day') {
       const k = VIEW === 'today' ? today : VIEW_DAY;
@@ -412,7 +425,7 @@
       }
     }
     markLong();
-    if ((atBottom || freshId) && !query) scroller.scrollTop = scroller.scrollHeight;
+    if ((atBottom || freshId) && !query && VIEW !== 'note') scroller.scrollTop = scroller.scrollHeight;
     freshId = null;
   }
   document.addEventListener('focusout', () => { setTimeout(() => { if (render.pending) render(); }, 0); });
@@ -1172,6 +1185,29 @@
     toast(on ? 'Pinned on top' : 'Unpinned');
   });
 
+  // Pinned sticky notes as a group: separate windows, connected windows, or all in one note.
+  function paintGroup(s) {
+    const b = $('groupBtn');
+    b.hidden = !s || !s.pinned || (s.mode === 'separate' && s.count < 2);
+    if (b.hidden) return;
+    b.querySelector('.group-txt').textContent = s.mode === 'combined' ? 'Combined' : s.mode === 'connected' ? 'Connected' : 'Group';
+    b.title = 'Keep your pinned sticky notes separate, connected, or combined in one note';
+    b.setAttribute('aria-label', b.title);
+  }
+  // Twice: at first a scroll bar can make lines wrap that won't once the window is tall enough.
+  async function fitSticky() {
+    for (let i = 0; i < 2; i++) {
+      await api.stickies.fit(document.querySelector('header.top').offsetHeight + daysEl.offsetHeight + 2);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  if (VIEW === 'note' && api.stickies) {
+    $('groupBtn').addEventListener('click', () => api.stickies.menu());
+    api.stickies.onChange(paintGroup);
+    api.stickies.info().then(paintGroup);
+    api.stickies.onNotes((ids) => { stickyIds = ids; refresh().then(fitSticky); });
+  }
+
   function tick() { const t = fmtTime(new Date().toISOString()); document.querySelectorAll('.clock').forEach((c) => { c.textContent = t; }); }
 
   // ---------- start ----------
@@ -1193,7 +1229,8 @@
     version = await api.app.version(); upd = await api.updates.status(); paintUpdate();
     api.updates.onChange(onUpdate);
     await refresh();
-    document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
+    if (VIEW !== 'note') document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
+    if (VIEW === 'note' && params.get('fit') === '1') requestAnimationFrame(async () => { void daysEl.offsetHeight; await document.fonts.ready; fitSticky(); }); // after the fonts are in, so lines wrap as they will stay
     if ((VIEW === 'all' || VIEW === 'today') && !TOUCH) entry.focus(); // on a phone, don't pop up the keyboard
 
     api.notes.onChange(refresh);

@@ -393,6 +393,20 @@ body.two .wrap { max-width: max(1180px, calc(var(--ncols, 2) * 420px)); }
 .lockbtn.confirm .lock-txt { max-width: 8em; opacity: 1; }
 .lockbtn.nudge { animation: lock-nudge .45s ease; }
 @keyframes lock-nudge { 0%, 100% { transform: none; } 20% { transform: translateX(-3px); } 40% { transform: translateX(3px); } 60% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+/* Group button: keep pinned stickies separate, connected or combined */
+.groupbtn { display: inline-flex; align-items: center; gap: 5px; }
+.groupbtn[hidden] { display: none; }
+body.sticky .bar:has(.lockbtn.confirm) .group-txt { display: none; }
+body.sticky .bar:has(.lockbtn.confirm) { flex-wrap: nowrap; gap: 6px; }
+@media (max-width: 310px) { .group-txt { display: none; } }
+/* Combined sticky: several notes in one window */
+body.sticky.combined main .wrap { padding-top: 4px; }
+.sticky-card.part { position: relative; gap: 6px; padding: 12px 0; }
+.sticky-card.part + .sticky-card.part { border-top: 1px solid color-mix(in srgb, var(--note-ink) 18%, transparent); }
+.sticky-card.part .sticky-text { min-height: 0; }
+.takeout { position: absolute; right: 0; bottom: 8px; font: inherit; font-size: 13px; line-height: 1; padding: 4px 7px; border: 0; border-radius: 6px; background: var(--note); color: var(--note-muted); cursor: pointer; opacity: 0; }
+.sticky-card.part:hover .takeout, .takeout:focus-visible { opacity: 1; }
+.takeout:hover { color: var(--note-ink); }
 .sticky-text.locked { cursor: default; -webkit-user-select: text; user-select: text; }
 
 /* ---------- Pictures and voice notes ---------- */
