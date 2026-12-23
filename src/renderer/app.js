@@ -47,6 +47,7 @@
   }
 
   let lines = [];
+  const BELL = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 1.5h-15zM10 21h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   let today = null;
   let use24 = true;
   let query = '';
@@ -59,6 +60,7 @@
   // Starred notes: its own window on the desktop; on a phone the main screen switches to it.
   let starredOnly = VIEW === 'starred';
   if (VIEW === 'note') document.body.classList.add('sticky');
+  if (VIEW === 'quick' || VIEW === 'remind') document.body.classList.add('helper', VIEW);
 
   // ---------- formatting ----------
   const pad = (n) => String(n).padStart(2, '0');
@@ -192,6 +194,11 @@
     const cp = el('button', 'linkbtn', 'Copy'); cp.type = 'button'; cp.title = 'Copy this day as text';
     cp.addEventListener('click', () => copyDay(k));
     tools.append(cp);
+    if (VIEW === 'all') {
+      const ex = el('button', 'linkbtn', 'Export'); ex.type = 'button'; ex.title = 'Save this day as a PDF or spreadsheet';
+      ex.addEventListener('click', () => { openSettings('export'); $('exRange').value = 'pick'; $('exFrom').value = $('exTo').value = k; paintExport(); });
+      tools.append(ex);
+    }
     // Every pop-out is a new window, so the same day can be open in several places at once.
     const pop = el('button', 'linkbtn pop-day', 'Pop out ↗'); pop.type = 'button'; pop.title = 'Open this day in another window';
     pop.addEventListener('click', () => popOut(k));
@@ -264,6 +271,7 @@
     body.append(tx);
     media.wireNotePaste(l, tx);
     if (l.atts && l.atts.length) { li.classList.add('has-atts'); body.append(media.renderAtts(l)); }
+    if (l.remind) body.append(remindChip(l));
     // Collapsed lines show two lines and a small arrow at the end that opens the rest.
     const more = el('button', 'more', '▾'); more.type = 'button';
     more.title = 'Show the whole line';
@@ -311,7 +319,12 @@
     star.setAttribute('aria-label', (l.starred ? 'Remove the star from' : 'Star') + ' the note at ' + fmtTime(l.t));
     star.setAttribute('aria-pressed', String(!!l.starred));
     star.addEventListener('click', async () => { await api.notes.star(l.id, !l.starred); toast(l.starred ? 'Star removed' : 'Starred'); });
-    const acts = el('span', 'acts'); acts.append(star, fold, mv, into, stick, del);
+    const acts = el('span', 'acts'); 
+    const bell = el('button', 'stick bell'); bell.type = 'button'; bell.innerHTML = BELL;
+    bell.title = l.remind ? 'Change the reminder' : 'Remind me about this note';
+    bell.setAttribute('aria-label', bell.title);
+    bell.addEventListener('click', (e) => { e.stopPropagation(); remindMenu(bell, l); });
+    acts.append(star, bell, fold, mv, into, stick, del);
     // Touch screens have no hover: hold a note (or tap its time) to show its buttons.
     if (TOUCH) {
       st.addEventListener('click', () => showActs(li, !li.classList.contains('show-acts')));
@@ -367,6 +380,7 @@
     if (l.starred) meta.append(el('span', 'star-inline', '★'));
     meta.append(tm, el('span', null, fmtWeekday(l.day) + ', ' + fmtDate(l.day)));
     if (colIdx(l.col) > 0) meta.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
+    if (l.remind) meta.append(remindChip(l));
     const tx = stickyLocked ? lockedText(l) : editableText(l, 'text sticky-text');
     card.append(tx);
     if (!stickyLocked) media.wireNotePaste(l, tx);
@@ -395,6 +409,8 @@
     for (const l of lines) { if (!byDay.has(l.day)) byDay.set(l.day, []); byDay.get(l.day).push(l); }
     const match = (l) => !query || l.text.toLowerCase().includes(query.toLowerCase());
 
+    if (VIEW === 'quick') return;
+    if (VIEW === 'remind') { paintDue(); return; }
     if (VIEW === 'note') {
       const found = stickyIds.map((id) => lines.find((x) => x.id === id)).filter(Boolean);
       document.body.classList.toggle('combined', stickyIds.length > 1);
@@ -700,6 +716,7 @@
   function paintSettings(s) {
     $('startOpt').hidden = !s.canStartAtLogin;
     $('startAtLogin').checked = !!s.startAtLogin;
+    paintQuickKey(s);
   }
   $('startAtLogin').addEventListener('change', async (e) => {
     const on = await api.app.setStartAtLogin(e.target.checked);
@@ -1006,7 +1023,7 @@
   function wireCompose(form) {
     const ta = form.querySelector('textarea'), add = form.querySelector('.add');
     // Pictures (paste, drop or the picture button), talk to type, and voice notes.
-    const send = async (v, atts) => { const line = await api.notes.add(v, form.dataset.col, atts); if (line) freshId = line.id; };
+    const send = async (v, atts) => { const line = await api.notes.add(v, form.dataset.col, atts); if (line) { freshId = line.id; form.dispatchEvent(new Event('daybook-sent')); } };
     const m = media.wireCompose(form, send);
     const grow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; add.disabled = !ta.value.trim() && !m.pending().length; };
     ta.addEventListener('input', grow);
@@ -1073,7 +1090,7 @@
   }
   document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.addEventListener('click', () => setFmt(b.dataset.fmt === '24')));
   window.addEventListener('storage', (e) => { if (e.key === PREF_KEY) { use24 = e.newValue !== '12'; paintFmt(); tick(); render(); } });
-  const sideBySide = () => twoCols && cols.length > 1;
+  const sideBySide = () => twoCols && cols.length > 1 && VIEW !== 'quick';
   function paintCols() {
     document.body.classList.toggle('two', sideBySide());
     $('setTwo').checked = twoCols;
@@ -1167,7 +1184,7 @@
   }
   document.querySelectorAll('#settingsDialog [data-tab]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.tab === 'starred') { $('settingsDialog').close(); openStarred(); return; }
-    showTab(b.dataset.tab);
+    showTab(b.dataset.tab); openedTab(b.dataset.tab);
   }));
   function openStarred() {
     if (!WEB) { api.windows.popout({ view: 'starred' }); return; }
@@ -1191,8 +1208,10 @@
   }
   function openSettings(tab) {
     let last = null; try { last = localStorage.getItem(TAB_KEY); } catch (_) {}
+    if (WEB && last === 'backups') last = null;
     showTab(tab || last || 'style');
     paintColorsDialog(); paintDialog(); paintFmt(); paintCols(); paintNames();
+    if (tab || last) openedTab(tab || last);
     if (!$('settingsDialog').open) $('settingsDialog').showModal();
   }
   $('openFolder').addEventListener('click', () => api.app.openDataFolder());
@@ -1211,6 +1230,213 @@
     paintPin(on);
     toast(on ? 'Pinned on top' : 'Unpinned');
   });
+
+  // ---------- jump to a date ----------
+  // A month at a time; days with notes are clickable. Weeks start on Sunday.
+  function calendar(anchor) {
+    if (document.querySelector('.calpop')) return closePop();
+    const has = new Set(lines.filter((l) => !starredOnly || l.starred).map((l) => l.day));
+    const box = el('div', 'pop calpop'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Jump to a date');
+    // Start on the month you're looking at.
+    const top = [...daysEl.querySelectorAll('.day')].find((d) => d.getBoundingClientRect().bottom > document.querySelector('header.top').offsetHeight + 20);
+    let m = parseKey(top ? top.dataset.day : today); m.setDate(1);
+    const keys = [...has].sort(), step = (n) => { m.setMonth(m.getMonth() + n); paint(); };
+    const arrow = (t, label, n) => { const b = el('button', 'btn', t); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.addEventListener('click', () => step(n)); return b; };
+    function paint() {
+      box.textContent = '';
+      const head = el('div', 'cal-head'), ym = keyOf(m).slice(0, 7);
+      const prev = arrow('‹', 'Month before', -1), next = arrow('›', 'Month after', 1);
+      prev.disabled = !keys.some((k) => k.slice(0, 7) < ym); next.disabled = ym >= today.slice(0, 7) && !keys.some((k) => k.slice(0, 7) > ym);
+      head.append(prev, el('strong', null, m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })), next);
+      const grid = el('div', 'cal-grid');
+      for (let i = 0; i < 7; i++) grid.append(el('span', 'cal-wd', new Date(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'narrow' })));
+      const last = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+      for (let d = 1; d <= last; d++) {
+        const k = ym + '-' + pad(d), b = el('button', 'cal-day' + (k === today ? ' now' : ''), String(d)); b.type = 'button';
+        b.disabled = !has.has(k); b.setAttribute('aria-label', fmtDate(k) + (b.disabled ? ', no notes' : ''));
+        if (d === 1) b.style.gridColumnStart = String(m.getDay() + 1);
+        b.addEventListener('click', () => { closePop(); goToDay(k); });
+        grid.append(b);
+      }
+      box.append(head, grid);
+    }
+    paint();
+    openPop(box, anchor);
+  }
+  function clearSearch() { if (query) { query = ''; $('search').value = ''; paintSearchBtn(); render(); } }
+  function goTo(node) {
+    if (!node) return;
+    window.scrollTo({ top: Math.max(0, node.getBoundingClientRect().top + scrollY - document.querySelector('header.top').offsetHeight - 12) });
+    node.classList.remove('flash'); void node.offsetWidth; node.classList.add('flash');
+  }
+  function goToDay(k) { clearSearch(); goTo(daysEl.querySelector('.day[data-day="' + k + '"]')); }
+  $('calBtn').addEventListener('click', () => calendar($('calBtn')));
+
+  // A small box under a button; a click elsewhere or Escape closes it.
+  let popAnchor = null;
+  function openPop(box, anchor) {
+    closePop(); popAnchor = anchor;
+    document.body.append(box);
+    const r = anchor.getBoundingClientRect();
+    box.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - box.offsetHeight - 8)) + 'px';
+    box.style.left = Math.max(8, Math.min(r.right - box.offsetWidth, innerWidth - box.offsetWidth - 8)) + 'px';
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closePop(); anchor.focus(); } });
+    const f = box.querySelector('button:not(:disabled), input'); if (f) f.focus({ preventScroll: true });
+  }
+  function closePop() { document.querySelectorAll('.pop').forEach((x) => x.remove()); popAnchor = null; }
+  document.addEventListener('pointerdown', (e) => { if (popAnchor && !e.target.closest('.pop') && !popAnchor.contains(e.target)) closePop(); }, true);
+
+  // ---------- reminders ----------
+  const localInput = (d) => keyOf(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  function fmtWhen(iso) {
+    const k = keyOf(new Date(iso)), t = parseKey(today); t.setDate(t.getDate() + 1);
+    return (k === today ? 'Today' : k === keyOf(t) ? 'Tomorrow' : fmtShort(k)) + ', ' + fmtTime(iso);
+  }
+  function remindChip(l) {
+    const b = el('button', 'remind-chip' + (Date.parse(l.remind) <= Date.now() ? ' due' : '')); b.type = 'button';
+    b.innerHTML = BELL; b.append(fmtWhen(l.remind)); b.title = 'Reminder. Click to change it.';
+    if (VIEW === 'note') { b.disabled = true; b.title = 'Reminder. Change it from the note in Daybook.'; } // a sticky is too small for the menu
+    b.addEventListener('click', (e) => { e.stopPropagation(); remindMenu(b, l); });
+    return b;
+  }
+  function remindMenu(anchor, l) {
+    const box = el('div', 'pop remindpop'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Remind me');
+    const set = async (d) => { closePop(); await api.notes.remind(l.id, d ? d.toISOString() : null); toast(d ? 'Reminder set: ' + fmtWhen(d.toISOString()) : 'Reminder removed'); };
+    const at = (days, h, mi = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, mi, 0, 0); return d; };
+    const opts = [['In 30 minutes', new Date(Date.now() + 30 * 60000)], ['In 1 hour', new Date(Date.now() + 3600000)], ['Today at ' + fmtTime(at(0, 16).toISOString()), at(0, 16)], ['Tomorrow at ' + fmtTime(at(1, 9).toISOString()), at(1, 9)]];
+    for (const [name, d] of opts) {
+      if (d <= Date.now()) continue;
+      const b = el('button', 'colmenu-item', name); b.type = 'button'; b.addEventListener('click', () => set(d)); box.append(b);
+    }
+    const row = el('form', 'remind-row'), inp = el('input'); inp.type = 'datetime-local'; inp.required = true; inp.setAttribute('aria-label', 'Date and time');
+    inp.value = localInput(l.remind ? new Date(l.remind) : at(1, 9)); inp.min = localInput(new Date());
+    const ok = el('button', 'btn primary', 'Set'); ok.type = 'submit';
+    row.addEventListener('submit', (e) => { e.preventDefault(); const d = new Date(inp.value); if (!isNaN(d) && d > Date.now()) set(d); });
+    row.append(inp, ok); box.append(row);
+    if (l.remind) { const x = el('button', 'colmenu-item', 'Remove reminder'); x.type = 'button'; x.addEventListener('click', () => set(null)); box.append(x); }
+    openPop(box, anchor);
+  }
+  // The pop-up window: every reminder that's due.
+  async function paintDue() {
+    const due = await api.reminders.due();
+    daysEl.textContent = '';
+    const head = el('div', 'due-head'), x = el('button', 'btn', '×'); x.type = 'button'; x.title = 'Close for now'; x.setAttribute('aria-label', x.title);
+    x.addEventListener('click', () => api.reminders.close());
+    const t = el('strong'); t.innerHTML = BELL; t.append(due.length > 1 ? due.length + ' reminders' : 'Reminder');
+    head.append(t, x); daysEl.append(head);
+    for (const l of due) {
+      const c = el('article', 'due'), row = el('div', 'due-acts');
+      const act = (name, fn, cls) => { const b = el('button', 'btn' + (cls || ''), name); b.type = 'button'; b.addEventListener('click', fn); row.append(b); };
+      act('Done', () => api.notes.remind(l.id, null), ' primary');
+      act('In 10 min', () => api.notes.remind(l.id, new Date(Date.now() + 600000).toISOString()));
+      act('In 1 hour', () => api.notes.remind(l.id, new Date(Date.now() + 3600000).toISOString()));
+      act('Open', () => api.reminders.open(l.id));
+      c.append(el('div', 'due-text', l.text || 'A note with a picture or voice note'), el('div', 'due-when', 'Written ' + fmtShort(l.day) + ', ' + fmtTime(l.t)), row);
+      daysEl.append(c);
+    }
+    requestAnimationFrame(() => api.reminders.fit(daysEl.offsetHeight + 2));
+  }
+  if (VIEW === 'remind') api.reminders.onDue(paintDue);
+  if (VIEW === 'all' && api.reminders) api.reminders.onShowNote((id) => { clearSearch(); goTo(daysEl.querySelector('.line[data-id="' + CSS.escape(id) + '"]')); });
+
+  // ---------- quick note ----------
+  const keyLabel = (k) => k.replace('Control', 'Ctrl').replace('Super', 'Win').split('+').join(' + ');
+  function paintQuickKey(s) {
+    if (WEB || !s) return;
+    $('quickOpt').hidden = false;
+    $('quickKey').textContent = s.quickKey ? keyLabel(s.quickKey) : 'Off. Click to set one';
+    $('quickOff').hidden = !s.quickKey;
+    $('quickHint').textContent = s.quickKey && !s.quickKeyOk ? 'Another program is using this shortcut, so it won’t work here. Click it and press different keys.' : 'Press it in any program, type, and hit Enter. The note is stamped in Daybook and you’re back where you were. Click it to change the keys.';
+  }
+  // Click, then press the new keys. It needs Ctrl, Alt or the Windows key so normal typing never sets it off.
+  $('quickKey').addEventListener('click', () => { $('quickKey').textContent = 'Press the new keys…'; $('quickKey').classList.add('listening'); });
+  $('quickKey').addEventListener('blur', async () => { if (!$('quickKey').classList.contains('listening')) return; $('quickKey').classList.remove('listening'); paintQuickKey(await api.app.settings()); });
+  $('quickKey').addEventListener('keydown', async (e) => {
+    if (!$('quickKey').classList.contains('listening') || ['Control', 'Shift', 'Alt', 'Meta', 'Tab'].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { $('quickKey').blur(); return; }
+    const c = e.code, key = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : /^F\d{1,2}$/.test(c) || c === 'Space' ? c : null;
+    if (!key || !(e.ctrlKey || e.altKey || e.metaKey || /^F\d/.test(key))) { $('quickHint').textContent = 'Use Ctrl, Alt or the Windows key with a letter, number or Space, or an F key.'; return; }
+    $('quickKey').classList.remove('listening');
+    const r = await api.app.setQuickKey([e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super', key].filter(Boolean).join('+'));
+    paintQuickKey(r);
+    if (!r.ok) $('quickHint').textContent = 'Another program is using those keys. Try different ones.'; else toast('Shortcut changed');
+  });
+  $('quickOff').addEventListener('click', async () => paintQuickKey(await api.app.setQuickKey('')));
+  if (VIEW === 'quick') {
+    const f = $('form'), ta = $('entry');
+    const sel = el('select', 'fontsel quick-col'); sel.id = 'quickCol'; sel.setAttribute('aria-label', 'Column');
+    f.querySelector('.clock').after(sel); f.querySelector('.clock').hidden = true;
+    const KEY = 'daybook.quickCol';
+    const paintSel = () => { sel.textContent = ''; for (const c of cols) { const o = el('option', null, c.name); o.value = c.id; sel.append(o); } sel.value = colAt(localStorage.getItem(KEY)); sel.hidden = cols.length < 2; f.dataset.col = sel.value; };
+    sel.addEventListener('change', () => { localStorage.setItem(KEY, sel.value); f.dataset.col = sel.value; ta.focus(); });
+    const fit = () => requestAnimationFrame(() => api.quick.fit($('composer').offsetHeight + 2));
+    new ResizeObserver(fit).observe($('composer'));
+    api.quick.onOpen(async () => { cols = await api.notes.columns(); paintSel(); fit(); ta.focus(); });
+    // Saved: put it away. A voice note is saved by its own button, so watch for the note itself.
+    f.addEventListener('daybook-sent', () => api.quick.hide());
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !f.classList.contains('recording')) api.quick.hide(); });
+    $('hint').textContent = 'Enter saves · Shift+Enter for a line break · Esc closes';
+  }
+
+  // ---------- export and backups (Settings) ----------
+  function exportOpts() {
+    const r = $('exRange').value, d = parseKey(today);
+    let from = '', to = '';
+    if (r === 'today') from = to = today;
+    if (r === 'week') { d.setDate(d.getDate() - d.getDay()); from = keyOf(d); }
+    if (r === 'month') from = today.slice(0, 8) + '01';
+    if (r === 'pick') { from = $('exFrom').value; to = $('exTo').value; if (from && to && from > to) [from, to] = [to, from]; }
+    return { from, to, col: $('exCol').value, starred: $('exStar').checked, use24 };
+  }
+  function paintExport() {
+    const sel = $('exCol'), was = sel.value; sel.textContent = '';
+    for (const c of [{ id: '', name: 'All columns' }, ...cols]) { const o = el('option', null, c.name); o.value = c.id; sel.append(o); }
+    sel.value = [...sel.options].some((o) => o.value === was) ? was : '';
+    $('exDates').hidden = $('exRange').value !== 'pick';
+    if (!$('exFrom').value) $('exFrom').value = $('exTo').value = today;
+    const o = exportOpts(), n = lines.filter((l) => (!o.from || l.day >= o.from) && (!o.to || l.day <= o.to) && (!o.col || colAt(l.col) === o.col) && (!o.starred || l.starred)).length;
+    $('exCount').textContent = n ? n + (n === 1 ? ' note' : ' notes') : 'No notes match.';
+    $('exPdf').disabled = $('exXlsx').disabled = !n;
+    $('exPdf').hidden = WEB;
+  }
+  ['exRange', 'exFrom', 'exTo', 'exCol', 'exStar'].forEach((id) => $(id).addEventListener('change', paintExport));
+  async function doExport(format) {
+    const n = $('exNote'); n.hidden = false; n.textContent = 'Saving…';
+    const r = await api.exportNotes({ ...exportOpts(), format });
+    n.textContent = r.ok ? (r.file ? 'Saved to ' + r.file : 'Saved') : r.error ? 'Couldn’t save it: ' + r.error : r.empty ? 'No notes match.' : '';
+    n.hidden = !n.textContent;
+  }
+  $('exPdf').addEventListener('click', () => doExport('pdf'));
+  $('exXlsx').addEventListener('click', () => doExport('xlsx'));
+
+  let bkName = null, bkDiff = [];
+  async function paintBackups() {
+    const list = await api.backups.list(), sel = $('bkList'); sel.textContent = '';
+    for (const b of list) { const iso = new Date(b.time).toISOString(), o = el('option', null, fmtWeekday(keyOf(new Date(b.time))) + ', ' + fmtShort(keyOf(new Date(b.time))) + ', ' + fmtTime(iso) + ' · ' + b.notes + (b.notes === 1 ? ' note' : ' notes')); o.value = b.name; sel.append(o); }
+    if (!list.length) { $('bkCount').textContent = 'No backups yet.'; $('bkLines').textContent = ''; $('bkAll').hidden = true; return; }
+    sel.value = list.some((b) => b.name === bkName) ? bkName : list[0].name;
+    await paintDiff();
+  }
+  async function paintDiff() {
+    bkName = $('bkList').value; bkDiff = await api.backups.diff(bkName);
+    const gone = bkDiff.filter((l) => l.deleted).length, ol = $('bkLines'); ol.textContent = '';
+    $('bkCount').textContent = bkDiff.length ? gone + ' deleted and ' + (bkDiff.length - gone) + ' changed since then.' : 'Nothing has been deleted or changed since then.';
+    $('bkAll').hidden = !gone;
+    for (const l of bkDiff.slice(0, 200)) {
+      const li = el('li'), b = el('button', 'btn', 'Bring back'); b.type = 'button';
+      b.title = l.deleted ? 'Put this note back' : 'Go back to this wording';
+      b.addEventListener('click', () => bringBack([l.id]));
+      const tx = el('div', 'bk-text'); tx.append(el('span', 'muted', fmtShort(l.day) + ', ' + fmtTime(l.t) + (l.deleted ? ' · deleted' : ' · changed')), el('div', null, l.text || '(picture or voice note)'));
+      if (!l.deleted) tx.append(el('div', 'muted', 'Now: ' + l.now));
+      li.append(tx, b); ol.append(li);
+    }
+  }
+  async function bringBack(ids) { const n = await api.backups.restore(bkName, ids); toast(n === 1 ? 'Note brought back' : n + ' notes brought back'); await paintBackups(); }
+  $('bkList').addEventListener('change', paintDiff);
+  $('bkAll').addEventListener('click', () => bringBack(bkDiff.filter((l) => l.deleted).map((l) => l.id)));
+  if (WEB) $('backupsTab').hidden = true; // backups are kept on the computer
+  function openedTab(name) { if (name === 'export') paintExport(); if (name === 'backups' && !WEB) paintBackups(); }
 
   // Pinned sticky notes as a group: separate windows, connected windows, or all in one note.
   function paintGroup(s) {

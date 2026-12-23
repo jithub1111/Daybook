@@ -54,6 +54,7 @@ class Store extends EventEmitter {
   // Show a long line shortened to two lines, or in full. Synced like any other change.
   setCollapsed(id, on) { return this.done(core.setCollapsed(this.data, id, on)); }
   setStarred(id, on) { return this.done(core.setStarred(this.data, id, on)); }
+  setRemind(id, when) { return this.done(core.setRemind(this.data, id, when)); }
   // The column list ([{ id, name }], Notes first) and changing it. Synced like notes.
   columns() { return core.columns(this.data); }
   setColumns(list, initial) { return this.done(core.setColumns(this.data, list, initial)); }

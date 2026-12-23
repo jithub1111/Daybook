@@ -96,6 +96,7 @@
     setColumns: async (list, initial) => { await ready; return done(Core.setColumns(data, list, !!initial)); },
     collapse: async (id, on) => { await ready; return done(Core.setCollapsed(data, id, on)); },
     star: async (id, on) => { await ready; return done(Core.setStarred(data, id, on)); },
+    remind: async (id, when) => { await ready; return done(Core.setRemind(data, id, when)); },
     edit: async (id, text) => { await ready; return done(Core.edit(data, id, text)); },
     remove: async (id) => { await ready; return done(Core.remove(data, id)); },
     restore: async (id, text, atts) => { await ready; return done(Core.restore(data, id, text, atts || [])); },
@@ -450,7 +451,22 @@
       try { return await sync.attFetch(id); } catch (_) { return null; }
     },
   };
+  // Export: phones save a spreadsheet, through the share sheet when there is one.
+  async function exportNotes(o) {
+    await ready;
+    const X = window.DaybookExport, notes = X.pick(Core.list(data), Core.columns(data), o);
+    if (!notes.length) return { empty: true };
+    const name = 'Daybook ' + notes[0].day + (notes[notes.length - 1].day !== notes[0].day ? ' to ' + notes[notes.length - 1].day : '') + '.xlsx';
+    const file = new File([X.xlsx(notes)], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return { ok: true }; } catch (e) { if (e.name === 'AbortError') return { canceled: true }; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return { ok: true };
+  }
   window.daybook = {
+    exportNotes,
     platform: 'web',
     notes,
     att,

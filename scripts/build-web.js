@@ -33,6 +33,7 @@ copy(path.join(R, 'media.js'), 'media.js');
 copy(path.join(R, 'styles.css'), 'styles.css');
 for (const f of fs.readdirSync(path.join(R, 'fonts'))) copy(path.join(R, 'fonts', f), 'fonts/' + f);
 copy(path.join(root, 'src', 'shared', 'notes-core.js'), 'notes-core.js');
+copy(path.join(root, 'src', 'shared', 'export.js'), 'export.js');
 const W = path.join(root, 'web');
 for (const f of ['daybook-web.js', 'viewport.js', 'web.css', 'manifest.webmanifest']) copy(path.join(W, f), f);
 for (const f of fs.readdirSync(path.join(W, 'icons'))) copy(path.join(W, 'icons', f), 'icons/' + f);
@@ -58,7 +59,7 @@ const head = [
   '<link rel="stylesheet" href="web.css">',
 ].join('\n');
 html = html.replace('<link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="styles.css">\n' + head);
-html = html.replace('<script src="app.js"></script>', '<script src="config.js"></script>\n<script src="notes-core.js"></script>\n<script src="daybook-web.js"></script>\n<script src="app.js"></script>');
+html = html.replace('<script src="app.js"></script>', '<script src="config.js"></script>\n<script src="notes-core.js"></script>\n<script src="export.js"></script>\n<script src="daybook-web.js"></script>\n<script src="app.js"></script>');
 if (!html.includes('daybook-web.js') || !html.includes('manifest.webmanifest') || !html.includes('viewport.js')) throw new Error('index.html changed shape; update build-web.js');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 
