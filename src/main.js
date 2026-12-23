@@ -204,7 +204,7 @@ function separateStickies() {
   for (const w of pinnedStickies()) {
     const real = wins.get(w.id);
     if (w.spec.members) {
-      for (const m of w.spec.members) openWindow({ ...m, onTop: true });
+      for (const m of w.spec.members) openWindow({ ...m, style: m.style || w.spec.style, onTop: true });
       w.win.close();
     } else if (w.spec.link) {
       const { link, home, ...one } = w.spec;
@@ -248,7 +248,7 @@ function arrangeStickies(id, mode) {
   const at = me.win.getBounds();
   if (mode === 'separate') separateStickies();
   else if (mode === 'connected') {
-    for (const w of pinnedStickies()) if (w.spec.members) { for (const m of w.spec.members) openWindow({ ...m, onTop: true }); w.win.destroy(); }
+    for (const w of pinnedStickies()) if (w.spec.members) { for (const m of w.spec.members) openWindow({ ...m, style: m.style || w.spec.style, onTop: true }); w.win.destroy(); }
     connectStickies(at, at.width);
   } else if (mode === 'combined' && pinnedStickies().flatMap((w) => w.spec.members || [w]).length > 1) combineStickies(me);
   saveLayout(); tellStickies();
@@ -486,7 +486,7 @@ function registerIpc() {
   ipcMain.handle('sticky:takeOut', (e, note) => {
     const w = wins.get(e.sender.id); if (!w || !w.spec.members) return;
     const m = w.spec.members.find((x) => x.note === note); if (!m) return;
-    openWindow({ ...m, onTop: true }, null, w.win);
+    openWindow({ ...m, style: m.style || w.spec.style, onTop: true }, null, w.win);
     setMembers(w, w.spec.members.filter((x) => x !== m));
   });
   // Make the sticky as tall as its notes, as far as the screen allows.

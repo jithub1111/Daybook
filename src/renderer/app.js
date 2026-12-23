@@ -175,7 +175,8 @@
     tx.addEventListener('click', () => { const b = $('lockBtn'); b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); });
     return tx;
   }
-  const stickOut = (l, at) => api.windows.popout({ view: 'note', note: l.id }, at);
+  // A new sticky looks like the notebook it came from; its gear changes it from there.
+  const stickOut = (l, at) => api.windows.popout({ view: 'note', note: l.id, style: notebookStyle() }, at);
 
   function dayBlock(k, dayLines) {
     const sec = el('section', 'day');
@@ -796,6 +797,19 @@
     return b;
   }
   const cs = getComputedStyle(document.documentElement);
+  // The notebook's current look (note background, text color, font) as a sticky note style.
+  function notebookStyle() {
+    const probe = el('span'); probe.hidden = true; document.documentElement.append(probe);
+    const g = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const hex = (v) => {
+      probe.style.color = 'var(' + v + ')';
+      g.fillStyle = getComputedStyle(probe).color; g.fillRect(0, 0, 1, 1); // resolves mixed colors too
+      return '#' + [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map((n) => n.toString(16).padStart(2, '0')).join('');
+    };
+    const s = { bg: hex('--sheet'), fg: hex('--ink'), font: theme.font && theme.font !== 'IBM Plex Sans' ? theme.font : null };
+    probe.remove();
+    return s;
+  }
   function paintColorsDialog() {
     const box = $('appSwatches'); box.textContent = '';
     for (const p of APP_PRESETS) box.append(swatch(p, p.bg === theme.bg && p.fg === theme.fg && (p.sheet || null) === (theme.sheet || null), () => saveTheme({ ...theme, bg: p.bg, fg: p.fg, sheet: p.sheet || null })));
@@ -898,6 +912,8 @@
     if (stickyStyle.font) document.body.style.setProperty('--body', fontStack(stickyStyle.font)); else document.body.style.removeProperty('--body');
     if ($('stFont').options.length === 0 || $('stFont').value !== (stickyStyle.font || 'IBM Plex Sans')) fillFonts($('stFont'), stickyStyle.font);
     const box = $('stickySwatches'); box.textContent = '';
+    const own = notebookStyle();
+    box.append(swatch({ name: 'Match notebook', ...own }, own.bg === stickyStyle.bg && own.fg === stickyStyle.fg, () => setSticky(notebookStyle())));
     for (const p of STICKY_PRESETS) box.append(swatch(p, p.bg === stickyStyle.bg && p.fg === stickyStyle.fg, () => setSticky({ ...stickyStyle, bg: p.bg, fg: p.fg })));
   }
   function setSticky(s) { stickyStyle = s; applySticky(); api.windows.setStyle(s); }
