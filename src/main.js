@@ -278,6 +278,35 @@ function setMembers(w, members) {
   w.win.webContents.send('sticky:notes', members.map((m) => m.note));
   saveLayout(); tellStickies();
 }
+// Send a note into a sticky window that's already open. With several open, a list asks which one,
+// and each window shows its number while the list is up.
+const stickyNotes = (w) => (w.spec.members ? w.spec.members.map((m) => m.note) : [w.spec.note]);
+function windowLabel(w, i) {
+  const ids = stickyNotes(w), l = store.data.lines[ids[0]];
+  let t = ((l && !l.deleted && l.text) || '').split('\n')[0].trim() || 'note';
+  if (t.length > 34) t = t.slice(0, 33) + '…';
+  return `Window ${i + 1}: ${t}${ids.length > 1 ? ` + ${ids.length - 1} more` : ''}`.replace(/&/g, '&&'); // a single & would underline a letter
+}
+function putInto(w, note, i) {
+  if (!w || w.win.isDestroyed()) return null;
+  const had = stickyNotes(w).includes(note);
+  if (!had) setMembers(w, [...(w.spec.members || [{ ...alone(w) }]), { view: 'note', note }].sort((a, b) => byTime(a.note, b.note)));
+  if (w.win.isMinimized()) w.win.restore();
+  w.win.moveTop();
+  return { window: i + 1, had };
+}
+function sendToWindow(from, note) {
+  const open = [...wins.values()].filter((w) => w.spec.view === 'note' && !w.win.isDestroyed());
+  if (!open.length) return { none: true };
+  if (open.length === 1) return putInto(open[0], note, 0);
+  return new Promise((resolve) => {
+    const number = (on) => open.forEach((w, i) => { if (!w.win.isDestroyed()) w.win.webContents.send('sticky:number', on ? i + 1 : 0); });
+    number(true);
+    Menu.buildFromTemplate(open.map((w, i) => ({ label: windowLabel(w, i), click: () => resolve(putInto(w, note, i)) })))
+      .popup({ window: from, callback: () => { number(false); setTimeout(() => resolve(null), 300); } }); // null: closed without picking
+  });
+}
+
 // Dragging one connected sticky moves the others with it. Only the one you're dragging leads.
 function moveConnected(id) {
   const w = wins.get(id); if (!w || w.win.isDestroyed()) return;
@@ -452,6 +481,7 @@ function registerIpc() {
       { label: 'New sticky notes join the group', type: 'checkbox', checked: !!readSettings().stickyJoin, click: (i) => writeSettings({ stickyJoin: i.checked }) },
     ]).popup({ window: w.win });
   });
+  ipcMain.handle('sticky:sendTo', (e, note) => (store.data.lines[note] ? sendToWindow(sender(e), String(note)) : null));
   // Take one note out of a combined sticky, back into its own window.
   ipcMain.handle('sticky:takeOut', (e, note) => {
     const w = wins.get(e.sender.id); if (!w || !w.spec.members) return;

@@ -287,6 +287,17 @@
     stick.title = 'Pop out as a sticky note';
     stick.setAttribute('aria-label', 'Pop out the note at ' + fmtTime(l.t) + ' as a sticky note');
     stick.addEventListener('click', () => stickOut(l));
+    // Arrow into a square: put this note in a sticky window that's already open.
+    const into = el('button', 'stick into'); into.type = 'button';
+    into.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M11 5h9v14h-9v-3M11 8V5M3 12h11M10.5 8.5 14 12l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    into.title = 'Put in a sticky window that’s already open';
+    into.setAttribute('aria-label', 'Put the note at ' + fmtTime(l.t) + ' in a sticky window that’s already open');
+    into.addEventListener('click', async () => {
+      const r = await api.stickies.sendTo(l.id);
+      if (!r) return;
+      if (r.none) { stickOut(l); toast('No sticky was open, so it got its own'); }
+      else toast(r.had ? 'Already in window ' + r.window : 'Added to window ' + r.window);
+    });
     const del = el('button', 'del', '×'); del.type = 'button';
     del.setAttribute('aria-label', 'Delete note at ' + fmtTime(l.t));
     del.addEventListener('click', () => deleteNote(l));
@@ -299,7 +310,7 @@
     star.setAttribute('aria-label', (l.starred ? 'Remove the star from' : 'Star') + ' the note at ' + fmtTime(l.t));
     star.setAttribute('aria-pressed', String(!!l.starred));
     star.addEventListener('click', async () => { await api.notes.star(l.id, !l.starred); toast(l.starred ? 'Star removed' : 'Starred'); });
-    const acts = el('span', 'acts'); acts.append(star, fold, mv, stick, del);
+    const acts = el('span', 'acts'); acts.append(star, fold, mv, into, stick, del);
     // Touch screens have no hover: hold a note (or tap its time) to show its buttons.
     if (TOUCH) {
       st.addEventListener('click', () => showActs(li, !li.classList.contains('show-acts')));
@@ -1205,6 +1216,12 @@
     $('groupBtn').addEventListener('click', () => api.stickies.menu());
     api.stickies.onChange(paintGroup);
     api.stickies.info().then(paintGroup);
+    api.stickies.onNumber((n) => { // shown while you pick a window for a note
+      let b = document.querySelector('.win-number');
+      if (!n) { if (b) b.remove(); return; }
+      if (!b) { b = el('div', 'win-number'); document.body.append(b); }
+      b.textContent = String(n);
+    });
     api.stickies.onNotes((ids) => { stickyIds = ids; refresh().then(fitSticky); });
   }
 

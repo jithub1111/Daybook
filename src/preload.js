@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('daybook', {
     info: () => ipcRenderer.invoke('sticky:info'),
     menu: () => ipcRenderer.invoke('sticky:menu'),
     arrange: (mode) => ipcRenderer.invoke('sticky:arrange', mode),
+    sendTo: (note) => ipcRenderer.invoke('sticky:sendTo', note),
+    onNumber: on('sticky:number'),
     takeOut: (note) => ipcRenderer.invoke('sticky:takeOut', note),
     fit: (height) => ipcRenderer.invoke('sticky:fit', height),
     onChange: on('stickies:changed'),

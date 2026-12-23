@@ -136,6 +136,8 @@ ol.lines { list-style: none; margin: 0; padding: 6px 0; }
 .line.collapsed .fold { opacity: 0.6; }
 .stick { opacity: 0; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 3px 4px; border-radius: 4px; }
 .line:hover .stick, .stick:focus-visible { opacity: 1; }
+.stick.into { display: inline-grid; place-items: center; }
+.win-number { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; font-size: 72px; font-weight: 700; color: var(--note-ink); background: color-mix(in srgb, var(--note) 80%, transparent); pointer-events: none; }
 .stick:hover { color: var(--accent); background: var(--accent-soft); }
 .stamp[draggable="true"] { cursor: grab; }
 .del { opacity: 0; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 3px 4px; }
