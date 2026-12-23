@@ -1,0 +1,13 @@
+name: Windows check
+on: { push: { branches: [check/windows] } }
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm i --no-save playwright-core
+      - run: node wincheck/check.js

@@ -23,6 +23,7 @@
     <div class="spacer"></div>
     <button class="btn searchbtn" id="searchBtn" type="button" title="Search notes" aria-label="Search notes" aria-expanded="false"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.2 15.2 20.5 20.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
     <input class="search" id="search" type="search" placeholder="Search notes" aria-label="Search notes">
+    <button class="btn calbtn" id="calBtn" type="button" title="Jump to a date" aria-label="Jump to a date" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6.5h16v13H4zM4 10.5h16M8 4v4M16 4v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
     <button class="btn" id="cols" type="button" aria-pressed="false" title="Show columns side by side">Notes | Log</button>
     <button class="btn gear" id="colorsBtn" type="button" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M10.3 2.6h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.8c.1.6.1 1.3 0 1.9l2 1.8-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.8a6 6 0 0 1 0-1.9l-2-1.8 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
     <button class="btn sticky-only groupbtn" id="groupBtn" type="button" hidden aria-haspopup="menu"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M4 5h16v5H4zM4 14h16v5H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><span class="group-txt">Group</span></button>
@@ -79,6 +80,8 @@
       <button type="button" role="tab" data-tab="general">General</button>
       <button type="button" role="tab" data-tab="style">Style</button>
       <button type="button" role="tab" data-tab="sync">Sync</button>
+      <button type="button" role="tab" data-tab="export">Export</button>
+      <button type="button" role="tab" data-tab="backups" id="backupsTab">Backups</button>
       <button type="button" role="tab" data-tab="about">About</button>
       <button type="button" role="tab" data-tab="starred" class="tab-starred" title="Open a window with only your starred notes"><span class="star-inline" aria-hidden="true">★</span> Starred notes</button>
     </div>
@@ -102,6 +105,13 @@
           <button class="btn" type="button" data-zoom="1" aria-label="Zoom in">+</button>
         </div>
         <span class="muted small" id="zoomHint">This window. Ctrl+− and Ctrl+= work too.</span>
+      </div>
+      <div class="colset" id="quickOpt" hidden>
+        <div class="setrow"><span class="lbl">Quick note shortcut</span>
+          <button class="btn keybtn" type="button" id="quickKey"></button>
+          <button class="linkbtn" type="button" id="quickOff">Turn off</button>
+        </div>
+        <p class="muted" id="quickHint"></p>
       </div>
       <label class="opt" id="startOpt" hidden><input type="checkbox" id="startAtLogin"> Start Daybook when this computer starts, so your windows and sticky notes come back after a restart</label>
     </section>
@@ -141,6 +151,25 @@
       <div id="accBody"></div>
       <p class="err" id="accErr" hidden></p>
       <div class="dlg-actions left" id="accActions"></div>
+    </section>
+
+    <section class="tabpanel" data-panel="export" role="tabpanel">
+      <p class="muted">Save your notes as a file you can keep, print or send.</p>
+      <div class="setrow"><span class="lbl">Notes from</span><select class="fontsel" id="exRange">
+        <option value="today">Today</option><option value="week">This week</option><option value="month">This month</option><option value="all">All my notes</option><option value="pick">Dates I pick</option></select></div>
+      <div class="setrow" id="exDates" hidden><span class="lbl">Dates</span><input type="date" class="fontsel" id="exFrom" aria-label="From"> <span class="muted">to</span> <input type="date" class="fontsel" id="exTo" aria-label="To"></div>
+      <div class="setrow"><span class="lbl">Column</span><select class="fontsel" id="exCol"></select></div>
+      <label class="opt"><input type="checkbox" id="exStar"> Only starred notes</label>
+      <p class="muted" id="exCount"></p>
+      <div class="dlg-actions left"><button class="btn" type="button" id="exPdf">Save as PDF</button><button class="btn" type="button" id="exXlsx">Save as spreadsheet</button></div>
+      <p class="saved-note" id="exNote" hidden></p>
+    </section>
+
+    <section class="tabpanel" data-panel="backups" role="tabpanel">
+      <p class="muted">Daybook backs up your notes on this computer every hour while it’s open, and keeps one copy a day for 90 days. Pick a backup to see what has been deleted or changed since. Bringing a note back never removes anything newer.</p>
+      <div class="setrow"><span class="lbl">Backup from</span><select class="fontsel" id="bkList"></select></div>
+      <div class="setrow"><span id="bkCount" class="muted"></span><button class="btn" type="button" id="bkAll" hidden>Bring back all deleted notes</button></div>
+      <ol class="bklines" id="bkLines"></ol>
     </section>
 
     <section class="tabpanel" data-panel="about" role="tabpanel">

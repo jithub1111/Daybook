@@ -55,6 +55,9 @@
   }
   const newAttId = () => 'a' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 
+  // A reminder is one moment, kept as an ISO time.
+  const cleanTime = (v) => { const n = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(n) ? new Date(n).toISOString() : null; };
+
   function emptyData() {
     return { version: 1, lines: {}, columns: defaultColumns() };
   }
@@ -78,6 +81,8 @@
       };
       const atts = cleanAtts(l.atts);
       if (atts.length) out.lines[id].atts = atts;
+      const remind = cleanTime(l.remind);
+      if (remind && !l.deleted) out.lines[id].remind = remind;
     }
     return out;
   }
@@ -106,6 +111,8 @@
         out.lines[id] = { ...y, starred: x.starred || y.starred, collapsed: x.collapsed || y.collapsed, col: y.col === 'notes' ? x.col : y.col };
         const atts = y.atts || x.atts; // an older version drops pictures without changing the time
         if (atts) out.lines[id].atts = atts;
+        const remind = y.remind || x.remind; // same for reminders
+        if (remind) out.lines[id].remind = remind;
       }
     }
     return out;
@@ -125,7 +132,7 @@
     return Object.values(data.lines)
       .filter((l) => !l.deleted)
       .sort((a, b) => a.t.localeCompare(b.t))
-      .map(({ id, day, t, text, col, collapsed, starred, atts }) => ({ id, day, t, text, col, collapsed, starred, atts: atts || [] }));
+      .map(({ id, day, t, text, col, collapsed, starred, atts, remind }) => ({ id, day, t, text, col, collapsed, starred, atts: atts || [], remind: remind || null }));
   }
 
   // The edits below change `data` in place and return true when something changed.
@@ -175,6 +182,25 @@
     if (!l || l.deleted || l.starred === !!on) return false;
     l.starred = !!on; bump(l); return true;
   }
+  // Remind about a note at a time; null takes the reminder away.
+  function setRemind(data, id, when) {
+    const l = data.lines[id], next = cleanTime(when);
+    if (!l || l.deleted || (l.remind || null) === next) return false;
+    if (next) l.remind = next; else delete l.remind;
+    bump(l); return true;
+  }
+  // Put the notes `ids` back as they are in `old` (a backup). Returns how many changed.
+  function bringBack(data, old, ids) {
+    let n = 0;
+    for (const id of ids) {
+      const was = old.lines[id], cur = data.lines[id];
+      if (!was || was.deleted || (cur && !cur.deleted && cur.text === was.text)) continue;
+      const { remind, ...line } = was; // an old reminder shouldn't go off again
+      data.lines[id] = { ...line, updated: cur ? cur.updated : was.updated };
+      bump(data.lines[id]); n++;
+    }
+    return n;
+  }
   // The columns, in order: [{ id, name }]. Notes is always first.
   function columns(data) { return normalizeColumns(data.columns).list; }
   // Change the column list (add, rename, remove). `initial` only fills in a list that was never set
@@ -197,7 +223,7 @@
   function remove(data, id) {
     const l = data.lines[id];
     if (!l || l.deleted) return false;
-    l.deleted = true; l.text = ''; delete l.atts; bump(l); return true;
+    l.deleted = true; l.text = ''; delete l.atts; delete l.remind; bump(l); return true;
   }
   // Undo a delete: bring the line back with the text it had. It keeps its time stamp and column.
   function restore(data, id, text, atts) {
@@ -220,5 +246,5 @@
     l.text = text; bump(l); return true;
   }
 
-  return { cleanAtt, cleanAtts, newAttId, addAtts, removeAtt, attList, MAX_ATTS, COLS, MAX_COLS, colOf, dayKey, emptyData, normalize, merge, sameData, list, columns, setColumns, newColumnId, addLine, setCollapsed, setStarred, move, remove, restore, edit };
+  return { cleanAtt, cleanAtts, newAttId, addAtts, removeAtt, attList, MAX_ATTS, COLS, MAX_COLS, colOf, dayKey, emptyData, normalize, merge, sameData, list, columns, setColumns, newColumnId, addLine, setCollapsed, setStarred, setRemind, bringBack, move, remove, restore, edit };
 });

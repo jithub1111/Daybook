@@ -1,7 +1,7 @@
 /* Daybook for phones: the desktop look, adjusted for touch and small screens. */
 
 /* Things that only make sense with desktop windows. */
-body.web #newWin, body.web #pad, body.web #zoomTop, body.web .pop-day, body.web .acts .stick,
+body.web #newWin, body.web #pad, body.web #zoomTop, body.web .pop-day, body.web .acts .stick:not(.bell),
 body.web #openFolder, body.web .see, body.web .see + .muted, body.web #startOpt { display: none !important; }
 
 /* iPhone home bar and notch. */
@@ -44,7 +44,7 @@ body.web .wrap { padding-left: max(16px, env(safe-area-inset-left)); padding-rig
   body.web #cols[hidden] { display: none; }
   body.web #cols .cols-ico { display: inline-grid; }
   body.web #cols .cols-txt { display: none; }
-  body.web .gear { padding: 6px 8px; }
+  body.web .gear, body.web .calbtn { padding: 6px 8px; }
   body.web main .wrap { padding-inline: 8px; padding-block: 10px 14px; }
   body.web .day { border-radius: 10px; }
   body.web .day-head { padding: 12px 12px 8px; flex-wrap: wrap; row-gap: 2px; }

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage, screen, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, safeStorage, screen, nativeTheme, globalShortcut, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store, dayKey } = require('./store');
@@ -8,13 +8,15 @@ const { Updater } = require('./updater');
 const { Attachments, ATT_ID } = require('./attachments');
 const dictateWin = require('./dictate-win');
 const core = require('./shared/notes-core');
+const exporter = require('./shared/export');
+const { Backups } = require('./backups');
 
 if (process.env.DAYBOOK_DATA_DIR) app.setPath('userData', process.env.DAYBOOK_DATA_DIR);
 // One Daybook process; launching it again opens another full window (handy for a second monitor).
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 const DIR = () => app.getPath('userData');
-let store, sync, updater, atts;
+let store, sync, updater, atts, backups;
 let updWin = null; // the window that started an update download
 let quitting = false;
 // Every Daybook window, keyed by webContents id. spec.view is one of:
@@ -91,8 +93,10 @@ function applyStartAtLogin(on) {
   writeSettings({ startAtLogin: !!on });
   if (canStartAtLogin()) { try { app.setLoginItemSettings({ openAtLogin: !!on }); } catch (_) {} }
   buildMenu();
-  broadcast('settings:changed', { startAtLogin: startAtLogin(), canStartAtLogin: canStartAtLogin() });
+  broadcast('settings:changed', settingsNow());
 }
+const quickInfo = () => ({ quickKey: quickKey(), quickKeyOk });
+const settingsNow = () => ({ startAtLogin: startAtLogin(), canStartAtLogin: canStartAtLogin(), ...quickInfo() });
 
 // ---------- windows ----------
 const bg = () => (nativeTheme.shouldUseDarkColors ? '#11151b' : '#eef1f4');
@@ -329,6 +333,8 @@ function moveConnected(id) {
 let useCount = 0, daybookActive = false, awayT = null;
 function onWindowFocus(win) {
   clearTimeout(awayT);
+  if (win === quickWin || win === remindWin) return; // small helpers: they don't bring the rest along
+  if (Date.now() - quickHidAt < 400) return; // Windows may pick a Daybook window when the quick note closes
   const me = wins.get(win.webContents.id);
   if (me) me.used = ++useCount;
   if (daybookActive) return;
@@ -340,6 +346,108 @@ function onWindowFocus(win) {
 function onWindowBlur() {
   clearTimeout(awayT);
   awayT = setTimeout(() => { if (!BrowserWindow.getFocusedWindow()) daybookActive = false; }, 80);
+}
+
+// ---------- small helper windows ----------
+// Quick note and the reminder pop-up. They aren't Daybook windows: not remembered, not brought forward.
+function helperWindow(view, size, extra) {
+  const win = new BrowserWindow(baseOptions({ ...size, frame: false, resizable: false, minimizable: view === 'quick', maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, ...extra }));
+  win.setAlwaysOnTop(true, 'pop-up-menu'); // above pinned stickies
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'), { query: { view, popout: '1' } });
+  return win;
+}
+
+// Quick note: a shortcut that works in any program opens a small writing box; Enter saves the note
+// and goes back to what you were doing.
+const QUICK_KEY = 'Control+Alt+N';
+let quickWin = null, quickHidAt = 0, quickKeyOk = false;
+const quickKey = () => { const k = readSettings().quickKey; return typeof k === 'string' ? k : QUICK_KEY; }; // '' is off
+function setQuickKey(key) {
+  globalShortcut.unregisterAll();
+  quickKeyOk = false;
+  if (key) { try { quickKeyOk = globalShortcut.register(key, toggleQuick); } catch (_) {} }
+  return quickKeyOk || !key;
+}
+function toggleQuick() { if (quickWin && !quickWin.isDestroyed() && quickWin.isVisible() && !quickWin.isMinimized()) hideQuick(); else showQuick(); }
+function showQuick() {
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const place = () => {
+    const b = quickWin.getBounds();
+    quickWin.setOpacity(1);
+    if (quickWin.isMinimized()) quickWin.restore();
+    quickWin.setBounds({ ...b, x: Math.round(area.x + (area.width - b.width) / 2), y: Math.round(area.y + area.height * 0.25) });
+    quickWin.show(); quickWin.focus();
+    quickWin.webContents.send('quick:open');
+  };
+  if (quickWin && !quickWin.isDestroyed()) return place();
+  quickWin = helperWindow('quick', { width: 560, height: 120 });
+  quickWin.once('ready-to-show', place);
+  quickWin.on('closed', () => { quickWin = null; });
+}
+function hideQuick() {
+  if (!quickWin || quickWin.isDestroyed()) return;
+  quickHidAt = Date.now();
+  // On Windows only minimizing hands the keyboard back to the program you came from.
+  if (process.platform === 'win32') { quickWin.setOpacity(0); quickWin.minimize(); }
+  quickWin.hide();
+}
+
+// Reminders: when one is due, a small window comes up in the corner and stays until you answer it.
+// Done takes the reminder off the note, so it's gone on your other computers too.
+let remindWin = null;
+const remindClosed = new Set(); // closed with × without answering: 'id time', until Daybook restarts
+const dueReminders = () => { const now = new Date().toISOString(); return store.list().filter((l) => l.remind && l.remind <= now && !remindClosed.has(l.id + ' ' + l.remind)).sort((a, b) => a.remind.localeCompare(b.remind)); };
+let remindSeen = '';
+function checkReminders() {
+  const due = dueReminders(), key = due.map((l) => l.id + l.remind).join();
+  if (!due.length) { remindSeen = ''; if (remindWin && !remindWin.isDestroyed()) remindWin.close(); return; }
+  const more = due.some((l) => !remindSeen.includes(l.id + l.remind));
+  remindSeen = key;
+  if (!remindWin || remindWin.isDestroyed()) {
+    const area = screen.getPrimaryDisplay().workArea, w = 360, h = 170;
+    remindWin = helperWindow('remind', { width: w, height: h, x: area.x + area.width - w - 16, y: area.y + area.height - h - 16 });
+    const win = remindWin;
+    win.once('ready-to-show', () => { if (!win.isDestroyed()) { win.showInactive(); shell.beep(); } }); // doesn't take the keyboard
+    win.on('closed', () => { if (remindWin === win) remindWin = null; });
+  } else {
+    remindWin.webContents.send('remind:changed');
+    if (more) { remindWin.showInactive(); shell.beep(); }
+  }
+}
+function fitHelper(win, height, up) {
+  if (!win || win.isDestroyed() || !(height > 0)) return;
+  const b = win.getBounds(), area = screen.getDisplayMatching(b).workArea, h = Math.min(Math.ceil(height), Math.round(area.height * 0.7));
+  if (h !== b.height) win.setBounds({ ...b, height: h, y: up ? b.y + b.height - h : b.y });
+}
+
+// ---------- export ----------
+async function exportNotes(win, o) {
+  o = o || {};
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
+  const opts = { from: day(o.from), to: day(o.to), col: typeof o.col === 'string' ? o.col : '', starred: !!o.starred };
+  const notes = exporter.pick(store.list(), store.columns(), opts);
+  if (!notes.length) return { empty: true };
+  const pdf = o.format === 'pdf', ext = pdf ? 'pdf' : 'xlsx';
+  const col = opts.col && store.columns().find((c) => c.id === opts.col);
+  const first = opts.from || notes[0].day, last = opts.to || notes[notes.length - 1].day;
+  const name = ['Daybook', col && col.name, first === last ? first : first + ' to ' + last].filter(Boolean).join(' ');
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), name.replace(/[\\/:*?"<>|]/g, '-') + '.' + ext), filters: [{ name: pdf ? 'PDF' : 'Excel spreadsheet', extensions: [ext] }] });
+  if (r.canceled || !r.filePath) return { canceled: true };
+  fs.writeFileSync(r.filePath, pdf ? await makePdf(notes, name, o.use24 !== false) : exporter.xlsx(notes));
+  return { ok: true, file: r.filePath, count: notes.length };
+}
+async function makePdf(notes, title, use24) {
+  for (const l of notes) for (const a of l.atts) if (a.kind === 'image' && !atts.has(a.id)) { try { await sync.attFetch(a.id); } catch (_) {} }
+  const image = (a) => { const b = atts.read(a.id); return b ? `data:${a.mime};base64,${b.toString('base64')}` : null; };
+  const tmp = path.join(app.getPath('temp'), 'daybook-export-' + process.pid + '-' + Date.now() + '.html');
+  const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, javascript: false } });
+  try {
+    fs.writeFileSync(tmp, exporter.html(notes, { title, use24, image }));
+    await win.loadFile(tmp);
+    return await win.webContents.printToPDF({ printBackground: true, margins: { top: 0.7, bottom: 0.7, left: 0.7, right: 0.7 }, displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: '<div style="font-size:8px;width:100%;text-align:center;color:#888"><span class="pageNumber"></span> / <span class="totalPages"></span></div>' });
+  } finally { win.destroy(); try { fs.unlinkSync(tmp); } catch (_) {} }
 }
 
 function focusMain() {
@@ -363,6 +471,7 @@ function buildMenu() {
       submenu: [
         { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => openWindow({ view: 'all' }, null, BrowserWindow.getFocusedWindow()) },
         { label: 'New Today Pad', accelerator: 'CmdOrCtrl+Shift+N', click: () => openWindow({ view: 'today' }, null, BrowserWindow.getFocusedWindow()) },
+        { label: 'Quick Note', click: () => showQuick() },
         { label: 'Show Main Window', accelerator: 'CmdOrCtrl+Shift+0', click: () => focusMain() },
         { type: 'separator' },
         { label: 'Open Notes Folder', click: () => shell.openPath(DIR()) },
@@ -420,6 +529,7 @@ function registerIpc() {
   });
   ipcMain.handle('notes:collapse', (_e, id, on) => store.setCollapsed(id, on));
   ipcMain.handle('notes:star', (_e, id, on) => store.setStarred(id, on));
+  ipcMain.handle('notes:remind', (_e, id, when) => store.setRemind(id, when));
   ipcMain.handle('notes:move', (_e, id, col) => store.move(id, col));
   ipcMain.handle('notes:columns', () => store.columns());
   ipcMain.handle('notes:setColumns', (_e, list, initial) => store.setColumns(list, initial));
@@ -519,8 +629,30 @@ function registerIpc() {
   ipcMain.handle('update:download', (e) => { updWin = e.sender.id; return updater.download(); });
   ipcMain.handle('update:install', () => updater.install());
   ipcMain.handle('app:version', () => app.getVersion());
-  ipcMain.handle('settings:get', () => ({ startAtLogin: startAtLogin(), canStartAtLogin: canStartAtLogin() }));
+  ipcMain.handle('settings:get', () => settingsNow());
   ipcMain.handle('settings:startAtLogin', (_e, on) => { applyStartAtLogin(on); return startAtLogin(); });
+  ipcMain.handle('settings:quickKey', (_e, key) => {
+    const before = quickKey();
+    key = String(key || '');
+    if (!setQuickKey(key)) { setQuickKey(before); return { ok: false, ...quickInfo() }; } // taken by another program
+    writeSettings({ quickKey: key });
+    broadcast('settings:changed', settingsNow());
+    return { ok: true, ...quickInfo() };
+  });
+  ipcMain.handle('quick:hide', () => hideQuick());
+  ipcMain.handle('quick:fit', (_e, h) => fitHelper(quickWin, h, false));
+  ipcMain.handle('remind:due', () => dueReminders());
+  ipcMain.handle('remind:close', () => { for (const l of dueReminders()) remindClosed.add(l.id + ' ' + l.remind); checkReminders(); });
+  ipcMain.handle('remind:fit', (_e, h) => fitHelper(remindWin, h, true));
+  ipcMain.handle('remind:open', (_e, id) => {
+    const had = mainWindows().length > 0, w = focusMain();
+    const show = () => w.webContents.send('ui:showNote', id);
+    if (had) show(); else w.webContents.once('did-finish-load', () => setTimeout(show, 500));
+  });
+  ipcMain.handle('backups:list', () => { backups.make(); return backups.list(); });
+  ipcMain.handle('backups:diff', (_e, name) => backups.diff(name));
+  ipcMain.handle('backups:restore', (_e, name, ids) => backups.restore(name, Array.isArray(ids) ? ids.map(String) : []));
+  ipcMain.handle('export:save', async (e, o) => { try { return await exportNotes(sender(e), o); } catch (err) { return { error: err.message }; } });
   ipcMain.handle('app:openDataFolder', () => shell.openPath(DIR()));
   ipcMain.handle('app:openSetupGuide', () => shell.openExternal('https://console.cloud.google.com/apis/credentials'));
 }
@@ -528,7 +660,7 @@ function registerIpc() {
 // ---------- start ----------
 app.on('second-instance', () => { const w = openWindow({ view: 'all' }, null, BrowserWindow.getFocusedWindow() || mainWindows()[0]); if (w) w.focus(); });
 app.on('before-quit', () => { writeLayout(); quitting = true; });
-app.on('will-quit', () => dictateWin.close());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); dictateWin.close(); });
 app.on('window-all-closed', () => app.quit());
 
 app.whenReady().then(() => {
@@ -551,7 +683,11 @@ app.whenReady().then(() => {
       if (w && !w.isFocused()) w.flashFrame(true);
     }
   });
-  store.on('change', () => broadcast('notes:changed'));
+  backups = new Backups(path.join(DIR(), 'backups'), store);
+  const backUp = () => { try { backups.make(); } catch (_) {} };
+  backUp(); // before anything syncs or changes
+  setInterval(backUp, 60 * 60 * 1000);
+  store.on('change', () => { broadcast('notes:changed'); checkReminders(); });
   sync.on('status', (s) => broadcast('sync:changed', s));
 
   registerIpc();
@@ -567,6 +703,8 @@ app.whenReady().then(() => {
   app.on('browser-window-blur', onWindowBlur);
   app.on('browser-window-focus', (_e, win) => { onWindowFocus(win); sync.check().catch(() => {}); updater.maybeCheck(); });
   updater.start();
+  setQuickKey(quickKey());
+  checkReminders(); setInterval(checkReminders, 10000);
   if (canStartAtLogin()) { try { app.setLoginItemSettings({ openAtLogin: startAtLogin() }); } catch (_) {} }
   setInterval(() => { const k = dayKey(new Date()); if (k !== app._day) { app._day = k; broadcast('day:changed', k); } }, 30000);
   app._day = dayKey(new Date());

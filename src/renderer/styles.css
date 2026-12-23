@@ -316,7 +316,7 @@ body.popout .star-mark { left: 1px; }
 /* Settings: one box with tabs (General, Style, Sync, About), opened from the gear. */
 .btn.gear { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; }
 .btn.gear svg { display: block; }
-dialog.settings { width: min(520px, calc(100vw - 32px)); height: min(660px, calc(100vh - 32px)); }
+dialog.settings { width: min(580px, calc(100vw - 32px)); height: min(660px, calc(100vh - 32px)); }
 .settings .dlg { height: 100%; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rule); margin: 0 -24px; padding: 0 20px; }
 .tabs [role="tab"] { font: inherit; font-size: 13px; font-weight: 500; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 8px 10px; cursor: pointer; }
@@ -484,3 +484,56 @@ body.viewing { overflow: hidden; }
   .v-zoom { min-width: 48px !important; }
   .v-bar .v-close { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 40px; height: 40px; border-radius: 50%; padding: 0; font-size: 22px !important; background: rgba(0, 0, 0, .55); }
 }
+
+/* ---------- calendar, reminders, quick note, export, backups ---------- */
+.calbtn { padding: 5px 8px; display: inline-grid; place-items: center; }
+body.popout .calbtn { display: none; }
+.pop { position: fixed; z-index: 30; padding: 8px; background: var(--sheet); color: var(--ink); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .22); font-size: 13px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-head .btn { padding: 2px 10px; }
+.cal-head .btn:disabled { opacity: .35; cursor: default; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 34px); gap: 2px; text-align: center; }
+.cal-wd { font-size: 11px; color: var(--muted); padding: 2px 0; }
+.cal-day { font: inherit; font-weight: 600; height: 32px; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent); cursor: pointer; padding: 0; }
+.cal-day:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+.cal-day:disabled { background: none; color: var(--muted); font-weight: 400; opacity: .6; cursor: default; }
+.cal-day.now { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.flash { animation: fresh 1.6s ease-out; }
+.stick.bell { display: inline-grid; place-items: center; }
+.remind-chip { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11px; line-height: 1.4; color: var(--accent); background: var(--accent-soft); border: 0; border-radius: 999px; padding: 2px 8px; cursor: pointer; white-space: nowrap; align-self: center; }
+.remind-chip.due { color: #fff; background: #d93025; }
+.remindpop { display: flex; flex-direction: column; }
+.remind-row { display: flex; gap: 6px; padding: 6px 4px; }
+.remind-row input { font: inherit; font-size: 13px; padding: 5px 6px; border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet); color: var(--ink); min-width: 0; }
+.setrow input[type="date"] { max-width: none; }
+.keybtn.listening { border-color: var(--accent); color: var(--accent); }
+.bklines { list-style: none; margin: 0; padding: 0; }
+.bklines li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--rule); font-size: 13px; }
+.bk-text { min-width: 0; overflow-wrap: anywhere; }
+.bk-text .muted { font-size: 12px; color: var(--muted); }
+/* Small helper windows */
+body.helper header.top { display: none; }
+body.helper { background: var(--sheet); overflow: hidden; border: 1px solid var(--accent); height: auto; min-height: 100%; }
+body.quick main { display: none; }
+body.quick footer.composer { position: static; background: none; border: 0; -webkit-app-region: drag; }
+body.quick .compose, body.quick .compose * { -webkit-app-region: no-drag; }
+body.quick footer.composer .wrap { padding: 12px 12px 8px; }
+body.quick .compose { grid-template-columns: auto minmax(0, 1fr) auto auto; padding: 8px 10px; align-items: center; }
+body.quick .compose textarea { max-height: 220px; }
+body.quick .quick-col { max-width: 120px; }
+body.quick .hint { font-size: 11px; margin-top: 6px; }
+body.remind footer.composer { display: none; }
+body.remind main { overflow: visible; padding: 0; }
+body.remind main .wrap { padding: 10px 14px 12px; gap: 0; }
+.due-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--accent); -webkit-app-region: drag; }
+.due-head strong { display: inline-flex; align-items: center; gap: 6px; }
+.due-head .btn { -webkit-app-region: no-drag; padding: 2px 8px; }
+.due { padding: 8px 0 10px; }
+.due + .due { border-top: 1px solid var(--rule); }
+.due-text { font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.due-when { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+.due-acts { display: flex; gap: 6px; }
+.due-acts .btn { padding: 4px 10px; }
+body.quick .clock[hidden] { display: none; }
+.tabs [role="tab"] { white-space: nowrap; }
+#bkList { max-width: 100%; }
