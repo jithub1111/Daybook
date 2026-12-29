@@ -26,6 +26,41 @@ window.DaybookMedia = function (ctx) {
     return api.att.save(bytes, { ...meta, mime: meta.mime || blob.type });
   }
 
+  // Copy a picture, full size, to paste into another program. Always as PNG, which they all take.
+  const COPY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M9 9h11v11H9zM15 9V4H4v11h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+  async function pngOf(a) {
+    const u = await attUrl(a);
+    if (!u) throw new Error('This picture isn’t on this device yet');
+    const i = new Image(); i.src = u; await i.decode();
+    const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+    c.getContext('2d').drawImage(i, 0, 0);
+    return toBlob(c, 'image/png');
+  }
+  async function copyPicture(a) {
+    try {
+      // The promise goes in as it is: iPhones only allow copying right at the tap.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngOf(a) })]);
+      toast('Picture copied. Paste it anywhere.');
+    } catch (_) { toast('That picture couldn’t be copied'); }
+  }
+  const canCopy = has('ClipboardItem') && !!(navigator.clipboard && navigator.clipboard.write);
+  // Right-click on a picture: a one-line menu.
+  function copyMenu(e, a) {
+    e.preventDefault(); e.stopPropagation();
+    closeCopyMenu();
+    const m = el('div', 'copymenu'); m.setAttribute('role', 'menu');
+    const b = el('button', 'colmenu-item', 'Copy picture'); b.type = 'button'; b.setAttribute('role', 'menuitem');
+    b.addEventListener('click', () => { closeCopyMenu(); copyPicture(a); });
+    m.append(b); document.body.append(m);
+    m.style.left = Math.max(4, Math.min(e.clientX, innerWidth - m.offsetWidth - 4)) + 'px';
+    m.style.top = Math.max(4, Math.min(e.clientY, innerHeight - m.offsetHeight - 4)) + 'px';
+    b.focus();
+  }
+  function closeCopyMenu() { const m = document.querySelector('.copymenu'); if (m) m.remove(); return !!m; }
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.copymenu')) closeCopyMenu(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && closeCopyMenu()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener('wheel', closeCopyMenu, { capture: true, passive: true });
+
   // Pictures are kept at most 2560 pixels on the long side; small ones are kept as they are.
   const MAX_SIDE = 2560, KEEP_BYTES = 1.5 * 1024 * 1024;
   const toBlob = (c, type, q) => new Promise((res) => c.toBlob(res, type, q));
@@ -147,6 +182,13 @@ window.DaybookMedia = function (ctx) {
         load();
         b.addEventListener('click', (e) => { e.stopPropagation(); if (b.classList.contains('missing')) return load(); openViewer(l, imgs.indexOf(a), opts); });
         item.append(b);
+        if (canCopy) {
+          const c = el('button', 'media-copy'); c.type = 'button'; c.innerHTML = COPY_ICON;
+          c.title = 'Copy this picture'; c.setAttribute('aria-label', c.title);
+          c.addEventListener('click', (e) => { e.stopPropagation(); copyPicture(a); });
+          item.append(c);
+          if (!TOUCH) b.addEventListener('contextmenu', (e) => copyMenu(e, a));
+        }
       } else item.append(voicePlayer(a));
       if (!opts.readOnly) {
         const x = el('button', 'media-del', '×'); x.type = 'button';
@@ -175,6 +217,7 @@ window.DaybookMedia = function (ctx) {
     + '<span class="v-sp"></span>'
     + '<button type="button" data-v="out" aria-label="Zoom out" title="Zoom out (−)">−</button><button type="button" data-v="fit" class="v-zoom" title="Fit to the window (0)">Fit</button><button type="button" data-v="in" aria-label="Zoom in" title="Zoom in (+)">+</button>'
     + '<button type="button" data-v="full" title="Full screen (F)">Full screen</button>'
+    + '<button type="button" data-v="copy" title="Copy this picture (Ctrl+C)">Copy</button>'
     + '<button type="button" data-v="save" title="Save a copy">Save</button>'
     + '<button type="button" data-v="del" title="Remove this picture from the note">Remove</button>'
     + '<button type="button" data-v="close" class="v-close" aria-label="Close" title="Close (Esc)">×</button>'
@@ -183,6 +226,8 @@ window.DaybookMedia = function (ctx) {
   const vImg = V.querySelector('.v-img'), vStage = V.querySelector('.v-stage');
   const vb = (k) => V.querySelector(`[data-v="${k}"]`);
   if (!document.fullscreenEnabled) vb('full').hidden = true; // iPhones can't make a page full screen
+  if (!canCopy) vb('copy').hidden = true;
+  vStage.addEventListener('contextmenu', (e) => { if (canCopy && cur && !TOUCH) copyMenu(e, cur.list[cur.i]); });
   let cur = null; // { l, list, i, opts }
   let z = 1, tx = 0, ty = 0;
   const MAXZ = 8;
@@ -242,6 +287,7 @@ window.DaybookMedia = function (ctx) {
     else if (k === 'out') zoomTo(z / 1.5);
     else if (k === 'fit') zoomTo(1);
     else if (k === 'full') { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else V.requestFullscreen().catch(() => {}); }
+    else if (k === 'copy') copyPicture(cur.list[cur.i]);
     else if (k === 'save') {
       const a = cur.list[cur.i];
       attUrl(a).then((u) => { if (!u) return; const d = el('a'); d.href = u; d.download = 'Daybook picture ' + a.id + '.' + (a.mime.split('/')[1] || 'png').replace('jpeg', 'jpg').split(';')[0]; document.body.append(d); d.click(); d.remove(); });
@@ -254,6 +300,7 @@ window.DaybookMedia = function (ctx) {
   document.addEventListener('keydown', (e) => {
     if (V.hidden) return;
     if (e.key === 'Escape') { if (!document.fullscreenElement) closeViewer(); e.preventDefault(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') { if (canCopy) copyPicture(cur.list[cur.i]); e.preventDefault(); }
     else if (e.key === 'ArrowLeft') show(cur.i - 1);
     else if (e.key === 'ArrowRight') show(cur.i + 1);
     else if (e.key === '+' || e.key === '=') zoomTo(z * 1.5);
