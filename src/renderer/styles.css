@@ -28,7 +28,12 @@
   }
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html { height: 100%; }
+body { min-height: 100%; margin: 0; }
+/* The top bar slides away as you scroll down and comes back after a little scrolling up. */
+header.top { transition: transform .16s ease-out; }
+body.bar-away header.top { transform: translateY(-101%); }
+@media (prefers-reduced-motion: reduce) { header.top { transition: none; } }
 body { overflow-x: hidden; }
 body {
   background: var(--bg); color: var(--ink);
@@ -542,3 +547,11 @@ body.remind main .wrap { padding: 10px 14px 12px; gap: 0; }
 body.quick .clock[hidden] { display: none; }
 .tabs [role="tab"] { white-space: nowrap; }
 #bkList { max-width: 100%; }
+
+/* Several notes highlighted at once */
+.line.picked, .line.picked:hover { background: color-mix(in srgb, var(--accent) 28%, var(--sheet)); }
+.line.picked .acts { visibility: hidden; }
+body.picking, body.picking * { cursor: default !important; -webkit-user-select: none !important; user-select: none !important; }
+body.picking .acts { visibility: hidden !important; }
+.pickbar { position: fixed; left: 50%; transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; font-size: 13px; background: var(--sheet); color: var(--ink); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); white-space: nowrap; }
+.pickbar .btn { padding: 4px 12px; }

@@ -452,6 +452,7 @@
         if (!shown) daysEl.append(emptyState('No matches', 'No notes match “' + query + '”.'));
       }
     }
+    if (picked.size) { const ids = new Set(lines.map((l) => l.id)); picked.forEach((id) => { if (!ids.has(id)) picked.delete(id); }); paintPicked(); }
     markLong();
     if ((atBottom || freshId) && !query && VIEW !== 'note') scroller.scrollTop = scroller.scrollHeight;
     freshId = null;
@@ -480,16 +481,95 @@
   function popOut(k, at) {
     api.windows.popout(k === today ? { view: 'today' } : { view: 'day', day: k }, at);
   }
+  const st = (l) => (l.starred ? '★ ' : '');
+  // Pictures and voice notes show as [picture] and [voice note 0:12] in the copied text.
+  const attTxt = (l) => (l.atts || []).map((a) => (a.kind === 'image' ? ' [picture]' : ' [voice note ' + Math.floor((a.dur || 0) / 60) + ':' + String(Math.round(a.dur || 0) % 60).padStart(2, '0') + ']')).join('');
+  const tagged = (l) => st(l) + fmtTime(l.t) + '  ' + (colIdx(l.col) > 0 ? '[' + nm(l.col) + '] ' : '') + (l.text + attTxt(l)).trim();
+  const dayTitle = (k) => fmtWeekday(k) + ', ' + fmtDate(k);
   function copyDay(k) {
     const dl = lines.filter((l) => l.day === k);
-    const st = (l) => (l.starred ? '★ ' : '');
-    // Pictures and voice notes show as [picture] and [voice note 0:12] in the copied text.
-    const attTxt = (l) => (l.atts || []).map((a) => (a.kind === 'image' ? ' [picture]' : ' [voice note ' + Math.floor((a.dur || 0) / 60) + ':' + String(Math.round(a.dur || 0) % 60).padStart(2, '0') + ']')).join('');
     const fmtLines = (ls) => ls.map((l) => st(l) + fmtTime(l.t) + '  ' + (l.text + attTxt(l)).trim()).join('\n');
-    const text = fmtWeekday(k) + ', ' + fmtDate(k) + '\n' + (sideBySide()
+    const text = dayTitle(k) + '\n' + (sideBySide()
       ? cols.map((c) => { const ls = dl.filter((l) => colAt(l.col) === c.id); return ls.length ? '\n' + c.name + '\n' + fmtLines(ls) : ''; }).join('')
-      : dl.map((l) => st(l) + fmtTime(l.t) + '  ' + (colIdx(l.col) > 0 ? '[' + nm(l.col) + '] ' : '') + (l.text + attTxt(l)).trim()).join('\n'));
+      : dl.map(tagged).join('\n'));
     navigator.clipboard.writeText(text).then(() => toast('Copied ' + fmtShort(k)), () => toast('Could not copy'));
+  }
+
+  // ---------- highlight several notes ----------
+  // Press on a note and drag up or down past it: whole notes highlight, and the page scrolls when
+  // you reach the top or bottom. Shift+click stretches the highlight. Ctrl+C or the Copy button
+  // copies them; Escape or a click anywhere lets go. In side by side columns it stays in its column.
+  let picked = new Set(), pickFrom = null; // note ids; the one the highlight started at
+  const pickLines = (li) => { const c = li.closest('.col'); return [...daysEl.querySelectorAll(c ? '.col[data-col="' + CSS.escape(c.dataset.col) + '"] .line' : '.line')]; };
+  const lineOf = (id) => daysEl.querySelector('.line[data-id="' + CSS.escape(id) + '"]');
+  function paintPicked() {
+    daysEl.querySelectorAll('.line').forEach((li) => li.classList.toggle('picked', picked.has(li.dataset.id)));
+    let bar = $('pickBar');
+    if (!picked.size) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = el('div', 'pickbar'); bar.id = 'pickBar'; bar.setAttribute('role', 'status');
+      const cp = el('button', 'btn primary', 'Copy'); cp.type = 'button'; cp.title = 'Copy these notes (Ctrl+C)'; cp.addEventListener('click', copyPicked);
+      const x = el('button', 'btn', '×'); x.type = 'button'; x.title = 'Let go (Esc)'; x.setAttribute('aria-label', x.title); x.addEventListener('click', unpick);
+      bar.append(el('span'), cp, x); document.body.append(bar);
+    }
+    const c = $('composer');
+    bar.style.bottom = (c.hidden ? 14 : c.offsetHeight + 10) + 'px';
+    bar.firstChild.textContent = picked.size + (picked.size === 1 ? ' note' : ' notes');
+  }
+  function unpick() { if (!picked.size) return; picked = new Set(); pickFrom = null; paintPicked(); }
+  // Highlight from the starting note to the one at height `y`.
+  function pickTo(y) {
+    const from = pickFrom && lineOf(pickFrom); if (!from) return;
+    const all = pickLines(from), a = all.indexOf(from);
+    let b = a;
+    if (y < from.getBoundingClientRect().top) { while (b > 0 && all[b - 1].getBoundingClientRect().bottom > y) b--; }
+    else while (b < all.length - 1 && all[b + 1].getBoundingClientRect().top < y) b++;
+    picked = new Set(all.slice(Math.min(a, b), Math.max(a, b) + 1).map((li) => li.dataset.id));
+    paintPicked();
+  }
+  function copyPicked() {
+    const ls = lines.filter((l) => picked.has(l.id)), days = [...new Set(ls.map((l) => l.day))];
+    const text = days.map((k) => dayTitle(k) + '\n' + ls.filter((l) => l.day === k).map(tagged).join('\n')).join('\n\n');
+    navigator.clipboard.writeText(text).then(() => { toast(ls.length === 1 ? 'Copied 1 note' : 'Copied ' + ls.length + ' notes'); unpick(); }, () => toast('Could not copy'));
+  }
+  if (!TOUCH) {
+    let press = null, y = 0, raf = 0; // press: { id, on } while the mouse button is down on a note
+    const step = () => { // runs while dragging, so it keeps scrolling when the mouse is held at the edge
+      if (!press || !press.on) { raf = 0; return; }
+      const top = (document.body.classList.contains('bar-away') ? 0 : document.querySelector('header.top').offsetHeight) + 36, bottom = innerHeight - ($('composer').hidden ? 0 : $('composer').offsetHeight) - 36;
+      const by = y < top ? y - top : y > bottom ? y - bottom : 0;
+      if (by) window.scrollBy(0, Math.max(-28, Math.min(28, by / 3)));
+      pickTo(Math.max(top - 36, Math.min(bottom + 36, y)));
+      raf = requestAnimationFrame(step);
+    };
+    document.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.target.closest('.pickbar')) return;
+      const li = e.target.closest('.line');
+      if (li && e.shiftKey && pickFrom && picked.size && lineOf(pickFrom)) { e.preventDefault(); pickTo(e.clientY); return; }
+      unpick();
+      if (!li || !daysEl.contains(li) || e.target.closest('button, input, .stamp[draggable="true"], .media, .acts')) return;
+      press = { id: li.dataset.id, on: false }; y = e.clientY;
+    }, true);
+    document.addEventListener('mousemove', (e) => {
+      if (!press) return;
+      if (!(e.buttons & 1)) { press = null; document.body.classList.remove('picking'); return; }
+      y = e.clientY;
+      if (!press.on) {
+        const li = lineOf(press.id); if (!li) { press = null; return; }
+        const r = li.getBoundingClientRect();
+        if (y >= r.top - 2 && y <= r.bottom + 2) return; // still inside one note: selects its words as usual
+        press.on = true; pickFrom = press.id;
+        const a = document.activeElement; if (a && a !== document.body) a.blur(); // keeps what was typed
+        getSelection().removeAllRanges();
+        document.body.classList.add('picking');
+      }
+      e.preventDefault();
+      if (!raf) raf = requestAnimationFrame(step);
+    }, true);
+    document.addEventListener('mouseup', () => { if (press && press.on) { pickTo(Math.max(0, Math.min(innerHeight, y))); getSelection().removeAllRanges(); } press = null; document.body.classList.remove('picking'); }, true);
+    document.addEventListener('selectstart', (e) => { if (press && press.on) e.preventDefault(); }, true);
+    document.addEventListener('copy', (e) => { if (picked.size && getSelection().isCollapsed) { e.preventDefault(); copyPicked(); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && picked.size) unpick(); });
   }
 
   // ---------- account / sync ----------
@@ -1079,7 +1159,7 @@
   $('searchBtn').addEventListener('click', () => openSearch(!document.body.classList.contains('searching')));
   $('search').addEventListener('blur', () => { if (!$('search').value.trim()) setTimeout(() => { if (document.activeElement !== $('search') && !$('search').value.trim()) openSearch(false); }, 150); });
   $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') openSearch(false); });
-  api.ui.onFind(() => { $('search').focus(); $('search').select(); });
+  api.ui.onFind(() => { document.body.classList.remove('bar-away'); $('search').focus(); $('search').select(); });
   function paintFmt() {
     document.querySelectorAll('.seg [data-fmt]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.fmt === '24') === use24)));
   }
@@ -1437,6 +1517,23 @@
   $('bkAll').addEventListener('click', () => bringBack(bkDiff.filter((l) => l.deleted).map((l) => l.id)));
   if (WEB) $('backupsTab').hidden = true; // backups are kept on the computer
   function openedTab(name) { if (name === 'export') paintExport(); if (name === 'backups' && !WEB) paintBackups(); }
+
+  // The top bar: away after scrolling down a bit, back after a few lines up (or at the very top).
+  if (VIEW !== 'note') {
+    const bar = document.querySelector('header.top'), NEED = 40; // pixels of scrolling one way
+    let last = null, run = 0;
+    const away = (on) => document.body.classList.toggle('bar-away', on);
+    addEventListener('scroll', () => {
+      const y = Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight)); // ignores iPhone bounce
+      if (last === null) { last = y; return; }
+      const d = y - last; last = y;
+      if (!d) return;
+      run = Math.sign(d) === Math.sign(run) ? run + d : d;
+      if (y < bar.offsetHeight || run <= -NEED) away(false);
+      else if (run >= NEED && !bar.contains(document.activeElement) && !popAnchor) away(true);
+    }, { passive: true });
+    bar.addEventListener('focusin', () => away(false));
+  }
 
   // Pinned sticky notes as a group: separate windows, connected windows, or all in one note.
   function paintGroup(s) {
