@@ -171,7 +171,7 @@ window.DaybookMedia = function (ctx) {
       const item = el('div', 'media-item ' + a.kind);
       if (a.kind === 'image') {
         const b = el('button', 'pic'); b.type = 'button';
-        b.title = 'Open picture'; b.setAttribute('aria-label', 'Open picture');
+        b.title = opts.short && l.collapsed ? 'Show the whole picture' : 'Open picture'; b.setAttribute('aria-label', b.title);
         const img = el('img'); img.alt = ''; img.decoding = 'async'; img.draggable = false;
         if (a.w && a.h) { img.width = a.w; img.height = a.h; img.style.width = Math.round(a.w * Math.min(1, BW / a.w, BH / a.h)) + 'px'; }
         b.append(img);
@@ -180,7 +180,7 @@ window.DaybookMedia = function (ctx) {
           else { b.classList.add('missing'); b.title = 'This picture isn’t on this device yet. Sign in to Google to get it, then click to try again.'; }
         });
         load();
-        b.addEventListener('click', (e) => { e.stopPropagation(); if (b.classList.contains('missing')) return load(); openViewer(l, imgs.indexOf(a), opts); });
+        b.addEventListener('click', (e) => { e.stopPropagation(); if (b.classList.contains('missing')) return load(); if (opts.short && opts.short()) return opts.unfold(); openViewer(l, imgs.indexOf(a), opts); });
         item.append(b);
         if (canCopy) {
           const c = el('button', 'media-copy'); c.type = 'button'; c.innerHTML = COPY_ICON;

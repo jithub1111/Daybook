@@ -424,7 +424,6 @@ body.sticky.combined main .wrap { padding-top: 4px; }
 .pic { display: block; width: fit-content; padding: 0; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--ink) 6%, transparent); cursor: zoom-in; max-width: 100%; }
 .pic img { display: block; max-width: 100%; height: auto; }
 .pic img:not([style*="width"]) { max-width: min(100%, 420px); max-height: 260px; }
-.line.collapsed:not(.editing) .pic img { width: auto !important; max-height: 64px; }
 .pic.missing { min-width: 180px; min-height: 64px; cursor: pointer; position: relative; }
 .pic.missing img { visibility: hidden; max-height: 64px; }
 .pic.missing::after { content: 'Picture not on this device yet · click to try again'; position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; font-size: 12px; color: var(--muted); text-align: center; }
@@ -445,6 +444,20 @@ body.sticky.combined main .wrap { padding-top: 4px; }
 .sticky-card .media:not(.many) .pic img { width: 100% !important; }
 .sticky-card .pic { border-color: color-mix(in srgb, var(--note-ink) 15%, transparent); }
 .sticky-card .voice { background: color-mix(in srgb, var(--note-ink) 10%, transparent); }
+
+/* Shortened note with a picture: two lines tall in all, the words first and the top strip of the picture beside them */
+.line.collapsed.has-pic:not(.editing) .text-wrap { flex-wrap: nowrap; align-items: flex-start; }
+.line.collapsed.has-pic:not(.editing) .text { flex: 0 1 auto; min-width: 4.5em; }
+.line.collapsed.has-pic:not(.editing) .text:empty { display: none; }
+.line.collapsed.has-pic:not(.editing) .remind-chip { flex: 0 1 auto; min-width: 27px; overflow: hidden; align-self: flex-start; margin-top: 2px; }
+.line.collapsed.has-pic:not(.editing) .remind-chip svg { flex: none; }
+.line.collapsed.has-pic:not(.editing) .media { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; margin: 0; overflow: hidden; }
+.line.collapsed.has-pic:not(.editing) .text:not(:empty) ~ .media { max-width: 45%; }
+.line.collapsed.has-pic:not(.editing) .media-item { height: 3.1em; min-width: 0; }
+.line.collapsed.has-pic:not(.editing) .media-item.audio, .line.collapsed.has-pic:not(.editing) .media-del { display: none; }
+.line.collapsed.has-pic:not(.editing) .media-copy { right: 5px; }
+.line.collapsed.has-pic:not(.editing) .pic { height: 100%; min-height: 0; cursor: pointer; }
+.line.collapsed.has-pic:not(.editing) .pic img { max-width: none; max-height: none; }
 
 /* Writing box: picture, talk-to-type and voice-note buttons; pictures waiting to be added */
 .compose > .tray, .compose > .recbar, .compose > .dicthint { grid-column: 1 / -1; }

@@ -270,7 +270,11 @@
     if (tagTrades && colIdx(l.col) > 0) body.append(tint(el('span', 'tag-trade', nm(l.col)), l.col));
     body.append(tx);
     media.wireNotePaste(l, tx);
-    if (l.atts && l.atts.length) { li.classList.add('has-atts'); body.append(media.renderAtts(l)); }
+    if (l.atts && l.atts.length) { li.classList.add('has-atts');
+      if (l.atts.some((a) => a.kind === 'image')) li.classList.add('has-pic');
+      // In a shortened note a picture is cut to a strip; clicking it opens the note up.
+      body.append(media.renderAtts(l, { short: () => li.matches('.collapsed:not(.editing)'), unfold: () => api.notes.collapse(l.id, false) }));
+    }
     if (l.remind) body.append(remindChip(l));
     // Collapsed lines show two lines and a small arrow at the end that opens the rest.
     const more = el('button', 'more', '▾'); more.type = 'button';
@@ -464,7 +468,7 @@
     for (const li of daysEl.querySelectorAll('.line')) {
       const tx = li.querySelector('.text');
       const lh = parseFloat(getComputedStyle(tx).lineHeight) || 22;
-      li.classList.toggle('long', li.classList.contains('collapsed') || tx.scrollHeight > lh * 2.4);
+      li.classList.toggle('long', li.classList.contains('collapsed') || li.classList.contains('has-pic') || tx.scrollHeight > lh * 2.4);
     }
   }
   let resizeT = null;
